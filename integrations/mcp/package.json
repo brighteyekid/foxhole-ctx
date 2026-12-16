@@ -1,0 +1,23 @@
+{
+  "name": "@foxhole-ctx/mcp",
+  "version": "2.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@foxhole-ctx/core": "workspace:*",
+    "@foxhole-ctx/storage": "workspace:*",
+    "@foxhole-ctx/retrieval": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.11.4",
+    "zod": "^3.24.2"
+  }
+}

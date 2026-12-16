@@ -1,0 +1,20 @@
+{
+  "name": "@foxhole-ctx/cli",
+  "version": "2.0.0",
+  "type": "module",
+  "main": "./dist/cli.js",
+  "bin": {
+    "ctx": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -b && chmod +x dist/cli.js"
+  },
+  "dependencies": {
+    "@foxhole-ctx/core": "workspace:*",
+    "@foxhole-ctx/storage": "workspace:*",
+    "@foxhole-ctx/retrieval": "workspace:*",
+    "@foxhole-ctx/mcp": "workspace:*",
+    "@foxhole-ctx/daemon": "workspace:*",
+    "zod": "^3.24.2"
+  }
+}

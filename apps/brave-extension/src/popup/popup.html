@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Foxhole Context Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="top">
+        <div>
+          <h1>FOXHOLE-CTX</h1>
+          <p class="subtitle">Local Context Bridge</p>
+        </div>
+        <span id="daemon-badge" class="badge offline">Checking...</span>
+      </header>
+
+      <section id="pair-panel" class="card hidden">
+        <h2>Pair Extension</h2>
+        <p class="hint">Run <code>ctx pair</code> or generate a code from the Foxhole dashboard.</p>
+        <div class="row">
+          <input id="pair-code" type="text" placeholder="ABCD-1234" autocomplete="off" />
+          <button id="pair-btn" class="primary">Pair</button>
+        </div>
+      </section>
+
+      <section id="main-panel" class="hidden">
+        <div class="card">
+          <label for="project-select">Project Namespace</label>
+          <div class="row">
+            <select id="project-select"></select>
+            <button id="new-proj-toggle" type="button" title="New project">+</button>
+          </div>
+          <div id="new-proj-row" class="row hidden" style="margin-top: 8px">
+            <input id="new-proj-input" type="text" placeholder="my-project" />
+            <button id="new-proj-create" type="button">Create</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row space">
+            <span class="label">Active Tab</span>
+            <span id="site-status" class="mono">Scanning...</span>
+          </div>
+          <p id="preview-summary" class="hint">Open ChatGPT, Claude, or Gemini to capture.</p>
+          <button id="capture-btn" class="primary full" disabled>Capture Conversation</button>
+        </div>
+
+        <div class="card">
+          <div class="row space">
+            <span class="label">Context Pack Export</span>
+            <button id="fetch-pack-btn" type="button">Fetch &amp; Copy</button>
+          </div>
+          <textarea id="pack-output" rows="6" readonly placeholder="Click Fetch &amp; Copy to load the latest project context pack for pasting into this chat..."></textarea>
+        </div>
+
+        <div class="footer-links">
+          <a id="open-dashboard" href="http://127.0.0.1:4777/" target="_blank" rel="noreferrer">Open Dashboard</a>
+          <button id="unpair-btn" type="button" class="link-btn">Unpair</button>
+        </div>
+      </section>
+
+      <div id="status-box" class="status hidden" role="status"></div>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

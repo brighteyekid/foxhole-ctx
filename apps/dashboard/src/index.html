@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Foxhole Context Dashboard</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot" id="health-dot"></span>
+        <div>
+          <h1>FOXHOLE-CTX</h1>
+          <p class="muted">Universal Local-First Context Layer</p>
+        </div>
+      </div>
+      <div class="controls">
+        <select id="ns-filter" aria-label="Project Namespace"></select>
+        <button id="gen-pair-btn" type="button">Generate Brave Pair Code</button>
+        <button id="refresh-btn" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner hidden"></div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="overview">Overview &amp; Tasks</button>
+      <button class="tab" data-tab="memories">Memories &amp; Pinned</button>
+      <button class="tab" data-tab="conflicts">Conflicts</button>
+      <button class="tab" data-tab="sessions">Sessions &amp; Transcripts</button>
+      <button class="tab" data-tab="health">Health &amp; Retention</button>
+    </nav>
+
+    <main class="container">
+      <section id="tab-overview" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Projects &amp; Namespaces</h2>
+            <div id="projects-list" class="list"></div>
+          </div>
+          <div class="card">
+            <h2>Active Tasks &amp; Latest Handoffs</h2>
+            <div id="tasks-handoffs-list" class="list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-memories" class="panel hidden">
+        <div class="card">
+          <div class="row-between">
+            <h2>Curated Memories &amp; Pinned Constraints</h2>
+            <input id="mem-search-input" type="search" placeholder="Search memories (FTS5)..." />
+          </div>
+          <div id="memories-list" class="list"></div>
+        </div>
+      </section>
+
+      <section id="tab-conflicts" class="panel hidden">
+        <div class="card">
+          <h2>Disputed Memories &amp; Conflict Resolution</h2>
+          <p class="muted">Contradictory claims are retained side-by-side until explicitly resolved.</p>
+          <div id="conflicts-list" class="list"></div>
+        </div>
+      </section>
+
+      <section id="tab-sessions" class="panel hidden">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Captured Sessions</h2>
+            <div id="sessions-list" class="list"></div>
+          </div>
+          <div class="card">
+            <h2>Transcript Viewer</h2>
+            <div id="transcript-view" class="transcript muted">Select a session to inspect its raw transcript.</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-health" class="panel hidden">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Integration &amp; Storage Health</h2>
+            <pre id="health-json" class="codebox"></pre>
+          </div>
+          <div class="card">
+            <h2>Retention &amp; Privacy Settings</h2>
+            <form id="retention-form" class="form-stack">
+              <label>
+                Raw Session Retention (days, blank = keep forever)
+                <input id="ret-raw-days" type="number" min="1" max="3650" />
+              </label>
+              <label>
+                Curated Memory Retention (days, blank = keep forever)
+                <input id="ret-mem-days" type="number" min="1" max="3650" />
+              </label>
+              <label class="checkbox">
+                <input id="ret-redact" type="checkbox" checked />
+                Auto-redact secrets before persistence
+              </label>
+              <div class="row">
+                <button type="submit" class="primary">Save Settings</button>
+                <button id="prune-btn" type="button">Apply Retention Now</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

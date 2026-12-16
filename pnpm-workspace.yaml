@@ -1,0 +1,10 @@
+packages:
+  - "packages/*"
+  - "packages/adapters/*"
+  - "apps/*"
+  - "integrations/*"
+  - "cli"
+
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true

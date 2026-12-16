@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "composite": true
+  },
+  "references": [
+    { "path": "../packages/core" },
+    { "path": "../packages/storage" },
+    { "path": "../packages/retrieval" },
+    { "path": "../integrations/mcp" },
+    { "path": "../apps/daemon" }
+  ],
+  "include": ["src/**/*.ts"]
+}
