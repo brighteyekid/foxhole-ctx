@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "composite": true
+  },
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/storage" },
+    { "path": "./packages/retrieval" },
+    { "path": "./packages/adapters/opencode" },
+    { "path": "./packages/adapters/agy" },
+    { "path": "./integrations/mcp" },
+    { "path": "./apps/daemon" },
+    { "path": "./cli" }
+  ]
+}

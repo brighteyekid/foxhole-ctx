@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "foxhole-ctx": {
+      "command": "node",
+      "args": [
+        "/home/fox/foxhole-ctx/cli/dist/cli.js",
+        "serve"
+      ]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "foxhole-ctx",
+  "version": "2.0.0",
+  "description": "Local-first shared memory and context synchronization across AGY, OpenCode, and Brave Browser.",
+  "logo": "assets/logo.svg"
+}

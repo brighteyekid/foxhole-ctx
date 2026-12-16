@@ -1,0 +1,30 @@
+{
+  "foxhole-ctx-lifecycle": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node /home/fox/foxhole-ctx/packages/adapters/agy/dist/hook-cli.js",
+        "timeout": 5
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /home/fox/foxhole-ctx/packages/adapters/agy/dist/hook-cli.js",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node /home/fox/foxhole-ctx/packages/adapters/agy/dist/hook-cli.js",
+        "timeout": 5
+      }
+    ]
+  }
+}

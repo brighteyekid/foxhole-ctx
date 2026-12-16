@@ -1,0 +1,17 @@
+{
+  "name": "@foxhole-ctx/opencode-plugin",
+  "version": "2.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./server": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.js"
+  },
+  "dependencies": {
+    "@foxhole-ctx/adapter-opencode": "workspace:*",
+    "@foxhole-ctx/core": "workspace:*"
+  }
+}
