@@ -22,7 +22,7 @@ Universal local-first AI context layer connecting **Brave Browser** (ChatGPT, Cl
 ## Build & Test
 
 ```bash
-cd /home/fox/foxhole-ctx
+cd  /foxhole-ctx
 pnpm install
 pnpm run build
 pnpm run typecheck
