@@ -38,10 +38,18 @@ interface HandoffItem {
   created_at: number;
 }
 
+interface StatusResponse {
+  ok: boolean;
+  version: string;
+  integrity: { schema_version: number; fts_errors: string[]; counts: Record<string, number> };
+  paired_clients: Array<{ client_id: string; client_name: string; last_used_at: number }>;
+}
+
 const TOKEN_KEY = 'foxhole-dashboard-token';
 let apiToken = sessionStorage.getItem(TOKEN_KEY) ?? '';
 let selectedNamespace = '';
 let latestSearch = 0;
+let bannerTimer: ReturnType<typeof setTimeout> | undefined;
 
 function qs<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -50,21 +58,22 @@ function qs<T extends HTMLElement>(id: string): T {
 }
 
 function showBanner(msg: string): void {
-  const banner = qs<HTMLDivElement>('banner');
+  const banner = qs<HTMLParagraphElement>('banner');
   banner.textContent = msg;
-  banner.classList.remove('hidden');
+  banner.hidden = false;
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => (banner.hidden = true), 8000);
 }
 
 function setSignedIn(signedIn: boolean): void {
-  qs<HTMLElement>('signin-panel').classList.toggle('hidden', signedIn);
-  qs<HTMLElement>('app-content').classList.toggle('hidden', !signedIn);
-  qs<HTMLElement>('controls').classList.toggle('hidden', !signedIn);
+  qs('signin-panel').hidden = signedIn;
+  qs('app-content').hidden = !signedIn;
 }
 
 /** Runs a UI action and shows any failure in the banner instead of losing it as an unhandled rejection. */
 function run(action: () => Promise<void>): void {
   action().catch((err: unknown) => {
-    showBanner(err instanceof TypeError ? 'The Foxhole daemon is not reachable.' : err instanceof Error ? err.message : 'Request failed.');
+    showBanner(err instanceof TypeError ? 'The daemon is not running. Start it with "ctx daemon start".' : err instanceof Error ? err.message : 'Request failed.');
   });
 }
 
@@ -98,7 +107,7 @@ async function signIn(code: string): Promise<void> {
   apiToken = session.token;
   sessionStorage.setItem(TOKEN_KEY, apiToken);
   setSignedIn(true);
-  qs<HTMLDivElement>('banner').classList.add('hidden');
+  qs('banner').hidden = true;
   await refreshAll();
 }
 
@@ -113,11 +122,43 @@ function createEl<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+const formatTime = (ms: number): string =>
+  new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+function metaRow(...parts: Array<string | HTMLElement | false | null | undefined>): HTMLDivElement {
+  const row = createEl('div', 'meta');
+  for (const part of parts) {
+    if (part) row.append(typeof part === 'string' ? createEl('span', undefined, part) : part);
+  }
+  return row;
+}
+
+function actionButton(label: string, action: () => Promise<unknown>, className?: string): HTMLButtonElement {
+  const button = createEl('button', className, label);
+  button.type = 'button';
+  button.addEventListener('click', () => run(async () => {
+    await action();
+    await refreshAll();
+  }));
+  return button;
+}
+
+/** Shows the rows, or one line that says why there are none. */
+function renderList(id: string, rows: HTMLElement[], emptyText: string): void {
+  qs(id).replaceChildren(...(rows.length > 0 ? rows : [createEl('p', 'muted', emptyText)]));
+}
+
+function item(...children: HTMLElement[]): HTMLDivElement {
+  const row = createEl('div', 'item');
+  row.append(...children);
+  return row;
+}
+
 async function refreshAll(): Promise<void> {
   const nsParam = selectedNamespace ? `namespace=${encodeURIComponent(selectedNamespace)}` : '';
 
   const [statusRes, projRes, memRes, sesRes, hofRes, retRes] = await Promise.all([
-    api<{ ok: boolean }>('/v1/status'),
+    api<StatusResponse>('/v1/status'),
     api<{ projects: ProjectItem[] }>('/v1/projects'),
     api<{ memories: MemoryItem[] }>(`/v1/memories?limit=150${nsParam ? `&${nsParam}` : ''}`),
     api<{ sessions: SessionItem[] }>(`/v1/sessions?limit=40${nsParam ? `&${nsParam}` : ''}`),
@@ -131,9 +172,7 @@ async function refreshAll(): Promise<void> {
     }>(`/v1/retention${selectedNamespace ? `?${nsParam}` : ''}`),
   ]);
 
-  qs<HTMLSpanElement>('health-dot').className = statusRes.ok ? 'dot ok' : 'dot';
-  qs<HTMLPreElement>('health-json').textContent = JSON.stringify(statusRes, null, 2);
-
+  renderStatus(statusRes);
   renderNamespaceFilter(projRes.projects);
   renderProjects(projRes.projects);
   renderTasksAndHandoffs(memRes.memories, hofRes.handoffs);
@@ -150,169 +189,148 @@ async function refreshAll(): Promise<void> {
   qs<HTMLInputElement>('ret-redact').checked = retRes.settings.auto_redact_secrets;
 }
 
+function renderStatus(status: StatusResponse): void {
+  const state = qs('health-dot');
+  state.textContent = status.ok ? 'Running' : 'Database needs attention';
+  state.className = status.ok ? 'state ok' : 'state';
+
+  const { counts, fts_errors, schema_version } = status.integrity;
+  const facts: Array<[string, string]> = [
+    ['Check', status.ok ? 'Passed' : fts_errors.join('; ') || 'Failed. Run "ctx doctor" for details.'],
+    ['Conversations', String(counts.sessions ?? 0)],
+    ['Messages', String(counts.messages ?? 0)],
+    ['Memories', String(counts.memories ?? 0)],
+    ['Agent events', String(counts.agent_events ?? 0)],
+    ['Version', `${status.version} (schema ${schema_version})`],
+  ];
+  qs('health-list').replaceChildren(
+    ...facts.flatMap(([name, value]) => [createEl('dt', undefined, name), createEl('dd', undefined, value)]),
+  );
+  renderList(
+    'clients-list',
+    status.paired_clients.map((c) =>
+      item(createEl('div', undefined, c.client_name), metaRow(c.client_id, `Last used ${formatTime(c.last_used_at)}`)),
+    ),
+    'No browser is paired yet.',
+  );
+}
+
 function renderNamespaceFilter(projects: ProjectItem[]): void {
-  const select = qs<HTMLSelectElement>('ns-filter');
-  select.replaceChildren();
-  const allOpt = createEl('option', undefined, 'All namespaces');
-  allOpt.value = '';
-  select.appendChild(allOpt);
-  for (const p of projects) {
-    const opt = createEl('option', undefined, `${p.namespace} (${p.name})`);
-    opt.value = p.namespace;
-    if (p.namespace === selectedNamespace) opt.selected = true;
-    select.appendChild(opt);
-  }
+  qs<HTMLSelectElement>('ns-filter').replaceChildren(
+    new Option('All projects', ''),
+    ...projects.map((p) => {
+      const selected = p.namespace === selectedNamespace;
+      return new Option(p.name, p.namespace, selected, selected);
+    }),
+  );
 }
 
 function renderProjects(projects: ProjectItem[]): void {
-  const root = qs<HTMLDivElement>('projects-list');
-  root.replaceChildren();
-  for (const p of projects) {
-    const item = createEl('div', 'item');
-    item.appendChild(createEl('strong', undefined, p.namespace));
-    item.appendChild(createEl('p', 'muted', `${p.name} — ${p.root_path ?? 'no root path'}`));
-    root.appendChild(item);
-  }
+  renderList(
+    'projects-list',
+    projects.map((p) => item(createEl('div', undefined, p.name), metaRow(p.namespace, p.root_path))),
+    'No projects yet.',
+  );
 }
 
 function renderTasksAndHandoffs(memories: MemoryItem[], handoffs: HandoffItem[]): void {
-  const root = qs<HTMLDivElement>('tasks-handoffs-list');
-  root.replaceChildren();
   const tasks = memories.filter((m) => m.kind === 'task' && m.status === 'active').slice(0, 6);
-  for (const t of tasks) {
-    const card = createEl('div', 'item');
-    card.appendChild(createEl('div', 'item-meta', `TASK · ${t.namespace} · ${t.id}`));
-    card.appendChild(createEl('div', undefined, t.content));
-    root.appendChild(card);
-  }
-  for (const h of handoffs.slice(0, 5)) {
-    const card = createEl('div', 'item');
-    card.appendChild(createEl('div', 'item-meta', `HANDOFF · ${h.source_agent} · ${new Date(h.created_at).toLocaleString()}`));
-    card.appendChild(createEl('div', undefined, h.summary));
-    if (h.next_steps.length > 0) {
-      card.appendChild(createEl('p', 'muted', `Next: ${h.next_steps.join(' | ')}`));
-    }
-    root.appendChild(card);
-  }
-  if (root.children.length === 0) {
-    root.appendChild(createEl('p', 'muted', 'No active tasks or handoffs yet.'));
-  }
+  renderList(
+    'tasks-handoffs-list',
+    [
+      ...handoffs.slice(0, 5).map((h) => {
+        const row = item(metaRow(`Handoff from ${h.source_agent}`, formatTime(h.created_at)), createEl('div', 'text', h.summary));
+        if (h.next_steps.length > 0) row.append(createEl('p', 'muted', `Next: ${h.next_steps.join('; ')}`));
+        return row;
+      }),
+      ...tasks.map((t) => item(metaRow('Task', t.namespace), createEl('div', 'text', t.content))),
+    ],
+    'Nothing here yet. Handoffs appear when an agent ends a session.',
+  );
 }
 
+const memoryAction = (id: string, route: string, body: object): Promise<unknown> =>
+  api(`/v1/memories/${encodeURIComponent(id)}/${route}`, {
+    method: 'POST',
+    body: JSON.stringify({ ...body, actor: 'dashboard' }),
+  });
+
 function renderMemories(memories: MemoryItem[]): void {
-  const root = qs<HTMLDivElement>('memories-list');
-  root.replaceChildren();
-  for (const m of memories) {
-    const card = createEl('div', 'item');
-    const meta = createEl('div', 'item-meta');
-    meta.appendChild(createEl('span', 'pill', m.namespace));
-    meta.appendChild(createEl('span', 'pill', m.kind));
-    if (m.pinned) meta.appendChild(createEl('span', 'pill pin', 'pinned'));
-    if (m.status === 'disputed') meta.appendChild(createEl('span', 'pill disputed', 'DISPUTED'));
-    if (m.machine_generated) meta.appendChild(createEl('span', 'pill', 'auto-extracted'));
-    meta.appendChild(createEl('span', undefined, `${m.id} · ${m.created_by}`));
-    card.appendChild(meta);
-    card.appendChild(createEl('div', undefined, m.content));
+  renderList(
+    'memories-list',
+    memories.map((m) => {
+      const sources = [...new Set((m.sources ?? []).map((s) => s.source_app))].join(', ');
+      const actions = createEl('div', 'actions');
+      actions.append(
+        actionButton(m.pinned ? 'Unpin' : 'Pin', () => memoryAction(m.id, 'pin', { pinned: !m.pinned })),
+      );
+      if (m.machine_generated || m.status === 'disputed') {
+        actions.append(actionButton('Confirm', () => memoryAction(m.id, 'feedback', { action: 'confirm' })));
+      }
+      actions.append(actionButton('Archive', () => memoryAction(m.id, 'feedback', { action: 'archive' })));
 
-    if (m.sources && m.sources.length > 0) {
-      const provText = m.sources
-        .map((s) => `${s.source_app}${s.session_id ? `:${s.session_id}` : ''}`)
-        .join(', ');
-      card.appendChild(createEl('p', 'muted', `Provenance: ${provText}`));
-    }
-
-    const actions = createEl('div', 'actions');
-    const pinBtn = createEl('button', undefined, m.pinned ? 'Unpin' : 'Pin');
-    pinBtn.addEventListener('click', () => run(async () => {
-      await api(`/v1/memories/${encodeURIComponent(m.id)}/pin`, {
-        method: 'POST',
-        body: JSON.stringify({ pinned: !m.pinned, actor: 'dashboard' }),
-      });
-      await refreshAll();
-    }));
-    actions.appendChild(pinBtn);
-
-    if (m.machine_generated || m.status === 'disputed') {
-      const confirmBtn = createEl('button', undefined, 'Confirm');
-      confirmBtn.addEventListener('click', () => run(async () => {
-        await api(`/v1/memories/${encodeURIComponent(m.id)}/feedback`, {
-          method: 'POST',
-          body: JSON.stringify({ action: 'confirm', actor: 'dashboard' }),
-        });
-        await refreshAll();
-      }));
-      actions.appendChild(confirmBtn);
-    }
-
-    const archiveBtn = createEl('button', undefined, 'Archive');
-    archiveBtn.addEventListener('click', () => run(async () => {
-      await api(`/v1/memories/${encodeURIComponent(m.id)}/feedback`, {
-        method: 'POST',
-        body: JSON.stringify({ action: 'archive', actor: 'dashboard' }),
-      });
-      await refreshAll();
-    }));
-    actions.appendChild(archiveBtn);
-
-    card.appendChild(actions);
-    root.appendChild(card);
-  }
-  if (memories.length === 0) {
-    root.appendChild(createEl('p', 'muted', 'No matching memories.'));
-  }
+      return item(
+        createEl('div', 'text', m.content),
+        metaRow(
+          m.pinned && createEl('span', 'pinned', 'Pinned'),
+          m.status === 'disputed' && createEl('span', 'disputed', 'Disputed'),
+          m.kind.replace('_', ' '),
+          m.namespace,
+          m.machine_generated && 'found automatically',
+          sources && `from ${sources}`,
+          formatTime(m.updated_at),
+        ),
+        actions,
+      );
+    }),
+    'No memories match.',
+  );
 }
 
 function renderConflicts(disputed: MemoryItem[]): void {
-  const root = qs<HTMLDivElement>('conflicts-list');
-  root.replaceChildren();
-  if (disputed.length === 0) {
-    root.appendChild(createEl('p', 'muted', 'No disputed memories right now.'));
-    return;
-  }
+  const count = qs('conflict-count');
+  count.textContent = String(disputed.length);
+  count.hidden = disputed.length === 0;
 
-  for (const m of disputed) {
-    const card = createEl('div', 'item');
-    card.appendChild(createEl('div', 'item-meta', `${m.namespace} · key=${m.normalized_key ?? 'none'} · ${m.id}`));
-    card.appendChild(createEl('div', undefined, m.content));
-
-    const peer = disputed.find(
-      (other) => other.id !== m.id && other.namespace === m.namespace && other.normalized_key === m.normalized_key,
-    );
-    const actions = createEl('div', 'actions');
-    if (peer) {
-      const keepThis = createEl('button', 'primary', `Accept This (Supersede ${peer.id})`);
-      keepThis.addEventListener('click', () => run(async () => {
-        await api(`/v1/memories/${encodeURIComponent(peer.id)}/resolve`, {
-          method: 'POST',
-          body: JSON.stringify({ winner_id: m.id, actor: 'dashboard' }),
-        });
-        await refreshAll();
-      }));
-      actions.appendChild(keepThis);
-    }
-    card.appendChild(actions);
-    root.appendChild(card);
-  }
+  renderList(
+    'conflicts-list',
+    disputed.map((m) => {
+      const peer = disputed.find(
+        (other) => other.id !== m.id && other.namespace === m.namespace && other.normalized_key === m.normalized_key,
+      );
+      const row = item(createEl('div', 'text', m.content), metaRow(m.namespace, m.created_by, formatTime(m.updated_at)));
+      if (peer) {
+        const actions = createEl('div', 'actions');
+        actions.append(
+          actionButton('Keep this one', () => memoryAction(peer.id, 'resolve', { winner_id: m.id }), 'primary'),
+        );
+        row.append(actions);
+      }
+      return row;
+    }),
+    'No conflicts right now.',
+  );
 }
 
 function renderSessions(sessions: SessionItem[]): void {
-  const root = qs<HTMLDivElement>('sessions-list');
-  root.replaceChildren();
-  for (const s of sessions) {
-    const card = createEl('div', 'item');
-    card.appendChild(
-      createEl(
-        'div',
-        'item-meta',
-        `${s.source_app} · ${s.namespace} · ${s.message_count} msgs · ${new Date(s.captured_at).toLocaleString()}`,
-      ),
-    );
-    card.appendChild(createEl('div', undefined, s.title ?? s.id));
-    const viewBtn = createEl('button', 'mt-sm', 'Inspect Transcript');
-    viewBtn.addEventListener('click', () => run(() => loadTranscript(s.id)));
-    card.appendChild(viewBtn);
-    root.appendChild(card);
-  }
+  renderList(
+    'sessions-list',
+    sessions.map((s) => {
+      const title = s.title ?? s.id;
+      const actions = createEl('div', 'actions');
+      const button = createEl('button', undefined, 'Read');
+      button.type = 'button';
+      button.setAttribute('aria-label', `Read ${title}`);
+      button.addEventListener('click', () => run(() => loadTranscript(s.id)));
+      actions.append(button);
+      return item(
+        createEl('div', undefined, title),
+        metaRow(s.source_app, s.namespace, `${s.message_count} ${s.message_count === 1 ? 'message' : 'messages'}`, formatTime(s.captured_at)),
+        actions,
+      );
+    }),
+    'No conversations yet. Save one with the browser extension.',
+  );
 }
 
 async function loadTranscript(sessionId: string): Promise<void> {
@@ -320,26 +338,26 @@ async function loadTranscript(sessionId: string): Promise<void> {
     session: { id: string; title: string | null; source_app: string };
     messages: Array<{ sequence: number; role: string; content: string }>;
   }>(`/v1/sessions/${encodeURIComponent(sessionId)}`);
-  const view = qs<HTMLDivElement>('transcript-view');
-  view.replaceChildren();
-  for (const m of data.messages) {
-    const box = createEl('div', 'item');
-    box.appendChild(createEl('div', 'item-meta', `#${m.sequence} · ${m.role}`));
-    box.appendChild(createEl('div', undefined, m.content));
-    view.appendChild(box);
-  }
+  qs('transcript-title').textContent = data.session.title ?? 'Transcript';
+  renderList(
+    'transcript-view',
+    data.messages.map((m) => item(metaRow(m.role), createEl('div', 'text', m.content))),
+    'This conversation has no messages.',
+  );
+  qs('transcript-view').scrollTop = 0;
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>('.tab'))) {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
-      document.querySelectorAll('.panel').forEach((p) => p.classList.add('hidden'));
-      btn.classList.add('active');
-      const tabName = btn.dataset.tab;
-      if (tabName) {
-        qs<HTMLElement>(`tab-${tabName}`).classList.remove('hidden');
+  const tabs = document.querySelectorAll<HTMLButtonElement>('[data-tab]');
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => {
+      for (const other of tabs) {
+        const active = other === tab;
+        if (active) other.setAttribute('aria-current', 'page');
+        else other.removeAttribute('aria-current');
+        qs(`tab-${other.dataset.tab}`).hidden = !active;
       }
+      qs('page-title').textContent = tab.firstChild!.textContent!.trim();
     });
   }
 
@@ -355,7 +373,8 @@ document.addEventListener('DOMContentLoaded', () => {
       method: 'POST',
       body: JSON.stringify({}),
     });
-    showBanner(`Brave Pairing Code: ${res.code} (expires ${new Date(res.expires_at).toLocaleTimeString()})`);
+    qs('pair-output').textContent = res.code;
+    showBanner('Enter the code in the extension within two minutes.');
   }));
 
   qs<HTMLInputElement>('mem-search-input').addEventListener('input', (ev) => run(async () => {
@@ -410,16 +429,17 @@ document.addEventListener('DOMContentLoaded', () => {
           auto_redact_secrets: redact,
         }),
       });
-      showBanner('Retention settings saved.');
+      showBanner('Settings saved.');
     });
   });
 
   qs<HTMLButtonElement>('prune-btn').addEventListener('click', () => run(async () => {
+    if (!confirm('Delete conversations and archive memories that are past their limit? Deleted conversations cannot be recovered.')) return;
     const res = await api<{ pruned_sessions: number; pruned_memories: number }>('/v1/retention/prune', {
       method: 'POST',
       body: JSON.stringify({ namespace: selectedNamespace || undefined }),
     });
-    showBanner(`Pruned ${res.pruned_sessions} expired session(s) and archived ${res.pruned_memories} memory(ies).`);
+    showBanner(`Conversations deleted: ${res.pruned_sessions}. Memories archived: ${res.pruned_memories}.`);
     await refreshAll();
   }));
 

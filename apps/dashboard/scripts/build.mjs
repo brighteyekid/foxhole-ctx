@@ -20,4 +20,11 @@ await esbuild.build({
 });
 
 fs.copyFileSync(path.join(rootDir, 'src/index.html'), path.join(distDir, 'index.html'));
-fs.copyFileSync(path.join(rootDir, 'src/styles.css'), path.join(distDir, 'styles.css'));
+const assetsDir = path.resolve(rootDir, '../../assets');
+fs.copyFileSync(path.join(assetsDir, 'logo.svg'), path.join(distDir, 'logo.svg'));
+fs.writeFileSync(
+  path.join(distDir, 'styles.css'),
+  [path.join(assetsDir, 'theme.css'), path.join(rootDir, 'src/styles.css')]
+    .map((file) => fs.readFileSync(file, 'utf8'))
+    .join('\n'),
+);

@@ -23,7 +23,6 @@ import {
 } from '@foxhole-ctx/core';
 import { createPairingCode, ensureLocalToken, readLocalToken, type PairingPurpose } from '@foxhole-ctx/daemon';
 import { FoxholeBackendClient } from '@foxhole-ctx/mcp';
-import { buildBrief, buildContextPack } from '@foxhole-ctx/retrieval';
 import { FoxholeStore } from '@foxhole-ctx/storage';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

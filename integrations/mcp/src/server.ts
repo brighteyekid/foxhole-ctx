@@ -19,6 +19,7 @@ import {
   SourceAppSchema,
   redactSecrets,
   resolveFoxholeConfig,
+  VERSION,
   type FoxholeConfig,
   type SearchHit,
 } from '@foxhole-ctx/core';
@@ -77,7 +78,7 @@ export function createFoxholeMcpServer(
 
   const server = new McpServer({
     name: 'foxhole-ctx',
-    version: '2.0.0',
+    version: VERSION,
   });
 
   /** Registers a tool that rejects unknown arguments and oversized input, and never leaks raw errors. */

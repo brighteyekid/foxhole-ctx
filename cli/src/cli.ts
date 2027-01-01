@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { FoxholeError, resolveFoxholeConfig } from '@foxhole-ctx/core';
+import { FoxholeError, resolveFoxholeConfig, VERSION } from '@foxhole-ctx/core';
 import { runMcpStdioServer } from '@foxhole-ctx/mcp';
 import { ZodError } from 'zod';
 import {
@@ -12,7 +12,7 @@ import {
 } from './commands.js';
 
 function printHelp(): void {
-  process.stdout.write(`foxhole-ctx CLI (ctx) v2.0.0
+  process.stdout.write(`ctx ${VERSION}
 
 Usage:
   ctx serve                                          Start MCP stdio server
@@ -43,6 +43,11 @@ async function main(): Promise<void> {
 
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
     printHelp();
+    return;
+  }
+
+  if (cmd === 'version' || cmd === '--version') {
+    process.stdout.write(`${VERSION}\n`);
     return;
   }
 

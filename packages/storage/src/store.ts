@@ -21,7 +21,6 @@ import {
   type AgentEventInputSchema,
   type AgentEventRecord,
   type AuditLogRecord,
-  type CaptureMethod,
   type HandoffInputSchema,
   type HandoffRecord,
   type MemoryFeedbackSchema,

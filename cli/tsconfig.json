@@ -8,7 +8,6 @@
   "references": [
     { "path": "../packages/core" },
     { "path": "../packages/storage" },
-    { "path": "../packages/retrieval" },
     { "path": "../integrations/mcp" },
     { "path": "../apps/daemon" }
   ],

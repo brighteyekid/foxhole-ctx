@@ -3,125 +3,113 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Foxhole Context Dashboard</title>
+    <title>foxhole-ctx dashboard</title>
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <span class="dot" id="health-dot"></span>
-        <div>
-          <h1>FOXHOLE-CTX</h1>
-          <p class="muted">Universal Local-First Context Layer</p>
-        </div>
-      </div>
-      <div id="controls" class="controls hidden">
-        <select id="ns-filter" aria-label="Project Namespace"></select>
-        <button id="gen-pair-btn" type="button">Generate Brave Pair Code</button>
-        <button id="refresh-btn" type="button">Refresh</button>
-      </div>
-    </header>
-
-    <div id="banner" class="banner hidden" role="status"></div>
-
-    <section id="signin-panel" class="container">
-      <form id="signin-form" class="card form-stack">
-        <h2>Sign in</h2>
-        <p class="muted">Run <code>ctx dashboard</code> in a terminal and open the link it prints, or enter its code here.</p>
-        <label>
-          One-time code
-          <input id="signin-code" type="text" autocomplete="off" required />
-        </label>
+    <main id="signin-panel" class="signin">
+      <form id="signin-form">
+        <img src="/logo.svg" alt="" width="44" height="44" />
+        <h1>Sign in to your dashboard</h1>
+        <p class="muted">Run <code>ctx dashboard</code> in a terminal and open the link it prints, or enter the code from that link.</p>
+        <label for="signin-code">One-time code</label>
+        <input id="signin-code" type="text" placeholder="ABCD-1234" autocomplete="off" spellcheck="false" required />
         <button type="submit" class="primary">Sign in</button>
       </form>
-    </section>
+    </main>
 
-    <div id="app-content" class="hidden">
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="overview">Overview &amp; Tasks</button>
-      <button class="tab" data-tab="memories">Memories &amp; Pinned</button>
-      <button class="tab" data-tab="conflicts">Conflicts</button>
-      <button class="tab" data-tab="sessions">Sessions &amp; Transcripts</button>
-      <button class="tab" data-tab="health">Health &amp; Retention</button>
-    </nav>
-
-    <main class="container">
-      <section id="tab-overview" class="panel">
-        <div class="grid-2">
-          <div class="card">
-            <h2>Projects &amp; Namespaces</h2>
-            <div id="projects-list" class="list"></div>
-          </div>
-          <div class="card">
-            <h2>Active Tasks &amp; Latest Handoffs</h2>
-            <div id="tasks-handoffs-list" class="list"></div>
-          </div>
+    <div id="app-content" class="app" hidden>
+      <aside>
+        <div class="brand">
+          <img src="/logo.svg" alt="" width="26" height="26" />
+          <span>foxhole-ctx</span>
         </div>
-      </section>
+        <nav aria-label="Dashboard">
+          <button type="button" data-tab="overview" aria-current="page">Overview</button>
+          <button type="button" data-tab="memories">Memories</button>
+          <button type="button" data-tab="conflicts">Conflicts <span id="conflict-count" class="count" hidden></span></button>
+          <button type="button" data-tab="sessions">Conversations</button>
+          <button type="button" data-tab="health">Settings</button>
+        </nav>
+        <p id="health-dot" class="state">Checking</p>
+      </aside>
 
-      <section id="tab-memories" class="panel hidden">
-        <div class="card">
-          <div class="row-between">
-            <h2>Curated Memories &amp; Pinned Constraints</h2>
-            <input id="mem-search-input" type="search" placeholder="Search memories (FTS5)..." />
-          </div>
+      <main>
+        <header class="page-head">
+          <h1 id="page-title">Overview</h1>
+          <label for="ns-filter">Project</label>
+          <select id="ns-filter"></select>
+          <button id="refresh-btn" type="button">Refresh</button>
+        </header>
+
+        <div id="tab-overview" class="panel split">
+          <section>
+            <h2>Tasks and handoffs</h2>
+            <div id="tasks-handoffs-list" class="list"></div>
+          </section>
+          <section>
+            <h2>Projects</h2>
+            <div id="projects-list" class="list"></div>
+          </section>
+        </div>
+
+        <div id="tab-memories" class="panel" hidden>
+          <input id="mem-search-input" type="search" aria-label="Search memories" placeholder="Search memories" />
           <div id="memories-list" class="list"></div>
         </div>
-      </section>
 
-      <section id="tab-conflicts" class="panel hidden">
-        <div class="card">
-          <h2>Disputed Memories &amp; Conflict Resolution</h2>
-          <p class="muted">Contradictory claims are retained side-by-side until explicitly resolved.</p>
+        <div id="tab-conflicts" class="panel" hidden>
+          <p class="muted">These memories contradict each other. Agents see them marked as disputed until you keep one.</p>
           <div id="conflicts-list" class="list"></div>
         </div>
-      </section>
 
-      <section id="tab-sessions" class="panel hidden">
-        <div class="grid-2">
-          <div class="card">
-            <h2>Captured Sessions</h2>
+        <div id="tab-sessions" class="panel split" hidden>
+          <section>
+            <h2>Saved conversations</h2>
             <div id="sessions-list" class="list"></div>
-          </div>
-          <div class="card">
-            <h2>Transcript Viewer</h2>
-            <div id="transcript-view" class="transcript muted">Select a session to inspect its raw transcript.</div>
-          </div>
+          </section>
+          <section>
+            <h2 id="transcript-title">Transcript</h2>
+            <div id="transcript-view" class="list" tabindex="0" aria-labelledby="transcript-title">
+              <p class="muted">Choose a conversation to read it.</p>
+            </div>
+          </section>
         </div>
-      </section>
 
-      <section id="tab-health" class="panel hidden">
-        <div class="grid-2">
-          <div class="card">
-            <h2>Integration &amp; Storage Health</h2>
-            <pre id="health-json" class="codebox"></pre>
-          </div>
-          <div class="card">
-            <h2>Retention &amp; Privacy Settings</h2>
-            <form id="retention-form" class="form-stack">
-              <label>
-                Raw Session Retention (days, blank = keep forever)
-                <input id="ret-raw-days" type="number" min="1" max="3650" />
-              </label>
-              <label>
-                Curated Memory Retention (days, blank = keep forever)
-                <input id="ret-mem-days" type="number" min="1" max="3650" />
-              </label>
+        <div id="tab-health" class="panel split" hidden>
+          <section>
+            <h2>Keep data for</h2>
+            <form id="retention-form">
+              <label for="ret-raw-days">Conversations, in days</label>
+              <input id="ret-raw-days" type="number" min="1" max="3650" placeholder="Forever" />
+              <label for="ret-mem-days">Memories, in days</label>
+              <input id="ret-mem-days" type="number" min="1" max="3650" placeholder="Forever" />
               <label class="checkbox">
                 <input id="ret-redact" type="checkbox" checked />
-                Auto-redact secrets before persistence
+                Remove secrets before saving
               </label>
-              <div class="row">
-                <button type="submit" class="primary">Save Settings</button>
-                <button id="prune-btn" type="button">Apply Retention Now</button>
+              <div class="actions">
+                <button type="submit" class="primary">Save settings</button>
+                <button id="prune-btn" type="button">Delete expired data now</button>
               </div>
             </form>
-          </div>
+          </section>
+          <section>
+            <h2>Browsers</h2>
+            <div id="clients-list" class="list"></div>
+            <div class="actions">
+              <button id="gen-pair-btn" type="button">Pair a browser</button>
+              <output id="pair-output"></output>
+            </div>
+            <h2>Database</h2>
+            <dl id="health-list"></dl>
+          </section>
         </div>
-      </section>
-    </main>
+      </main>
     </div>
 
+    <p id="banner" role="status" hidden></p>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

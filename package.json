@@ -1,9 +1,9 @@
 {
   "name": "foxhole-ctx",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "description": "Universal local-first AI context layer connecting Brave Browser, OpenCode, and AGY harness via one SQLite WAL+FTS5 daemon.",
+  "description": "One local memory for ChatGPT, Claude, Gemini, and coding agents.",
   "license": "MIT",
   "engines": {
     "node": ">=22.0.0"
@@ -26,9 +26,12 @@
     "typecheck": "tsc --noEmit -p tsconfig.check.json && npm run typecheck -w @foxhole-ctx/brave-extension -w @foxhole-ctx/dashboard",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check:repo": "node scripts/check-repo.mjs"
+    "check:repo": "node scripts/check-repo.mjs",
+    "lint": "eslint . && prettier --check .",
+    "format": "eslint --fix . && prettier --write ."
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@modelcontextprotocol/sdk": "^1.11.4",
     "@types/better-sqlite3": "^7.6.13",
     "@types/chrome": "^0.0.317",
@@ -36,10 +39,13 @@
     "@types/node": "^22.15.2",
     "better-sqlite3": "^11.9.1",
     "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
     "jsdom": "^31.3.0",
     "playwright-core": "^1.52.0",
+    "prettier": "^3.10.3",
     "tsx": "^4.19.3",
     "typescript": "^5.8.3",
+    "typescript-eslint": "^8.79.0",
     "vitest": "^5.1.2"
   }
 }

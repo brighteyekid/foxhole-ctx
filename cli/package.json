@@ -1,6 +1,6 @@
 {
   "name": "@foxhole-ctx/cli",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "main": "./dist/cli.js",
   "bin": {
@@ -12,7 +12,6 @@
   "dependencies": {
     "@foxhole-ctx/core": "*",
     "@foxhole-ctx/storage": "*",
-    "@foxhole-ctx/retrieval": "*",
     "@foxhole-ctx/mcp": "*",
     "@foxhole-ctx/daemon": "*",
     "zod": "^4.6.7"

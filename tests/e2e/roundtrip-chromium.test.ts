@@ -99,7 +99,7 @@ describe('Real Chromium MV3 extension + Foxhole Daemon + OpenCode round-trip E2E
       await popupPage.waitForSelector('#pair-code');
       await popupPage.fill('#pair-code', code);
       await popupPage.click('#pair-btn');
-      await popupPage.waitForSelector('#main-panel:not(.hidden)', { timeout: 10000 });
+      await popupPage.waitForSelector('#main-panel:not([hidden])', { timeout: 10000 });
 
       // Simulate ChatGPT DOM extraction and send through real extension background SW -> daemon
       const chatHtml = fs.readFileSync(CHATGPT_FIXTURE, 'utf8');
@@ -173,6 +173,7 @@ describe('Real Chromium MV3 extension + Foxhole Daemon + OpenCode round-trip E2E
         event: {
           subscribe() {
             return {
+              // eslint-disable-next-line require-yield -- this fake stream stays open without sending events
               async *[Symbol.asyncIterator]() {
                 while (!stopStream) {
                   await new Promise((r) => setTimeout(r, 30));

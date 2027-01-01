@@ -21,6 +21,7 @@ import {
   SourceAppSchema,
   redactSecrets,
   sha256Hex,
+  VERSION,
   type FoxholeConfig,
 } from '@foxhole-ctx/core';
 import { buildBrief, buildContextPack } from '@foxhole-ctx/retrieval';
@@ -220,7 +221,7 @@ export function buildDaemonApp(options: DaemonAppOptions): FastifyInstance {
   app.get('/v1/health', async () => ({
     ok: true,
     service: 'foxhole-ctx',
-    version: '2.0.0',
+    version: VERSION,
     status: 'ready',
     uptime_ms: Date.now() - startedAt,
   }));
@@ -279,7 +280,7 @@ export function buildDaemonApp(options: DaemonAppOptions): FastifyInstance {
     const clients = listPairedClients(config);
     return {
       ok: integrity.ok,
-      version: '2.0.0',
+      version: VERSION,
       uptime_ms: Date.now() - startedAt,
       integrity: {
         journal_mode: integrity.journal_mode,
@@ -543,7 +544,7 @@ export function buildDaemonApp(options: DaemonAppOptions): FastifyInstance {
     };
 
     app.get('/', async (_req, reply) => serveAsset('index.html', 'text/html; charset=utf-8', reply));
-    app.get('/favicon.ico', async (_req, reply) => reply.code(204).send());
+    app.get('/logo.svg', async (_req, reply) => serveAsset('logo.svg', 'image/svg+xml', reply));
     app.get('/app.js', async (_req, reply) => serveAsset('app.js', 'application/javascript; charset=utf-8', reply));
     app.get('/styles.css', async (_req, reply) => serveAsset('styles.css', 'text/css; charset=utf-8', reply));
   }

@@ -130,7 +130,7 @@ async function daemonFetch<T>(
   } catch {
     throw new Error('Foxhole daemon is offline. Start it with "ctx daemon start".');
   }
-  let json: unknown = {};
+  let json: unknown;
   try {
     json = text ? JSON.parse(text) : {};
   } catch {
@@ -154,7 +154,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const state = await loadState();
 
     if (msg.type === 'BG_GET_STATUS') {
-      let daemonReachable = false;
+      let daemonReachable: boolean;
       try {
         const health = await daemonFetch<{ ok: boolean }>(state, '/v1/health');
         daemonReachable = Boolean(health.ok);
