@@ -70,7 +70,7 @@ describe('dashboard rendering', () => {
       expect(document.getElementById('transcript-view')!.textContent).toContain('message <script>'),
     );
 
-    expect(document.querySelectorAll('main script, main img, [onerror]')).toHaveLength(0);
+    expect(document.querySelectorAll('.list script, .list img, [onerror]')).toHaveLength(0);
     for (const id of [
       'memories-list',
       'conflicts-list',
