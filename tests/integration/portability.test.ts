@@ -25,8 +25,10 @@ describe('portability', () => {
     }
 
     const mcp = JSON.parse(read('integrations/agy/mcp_config.json')).mcpServers['foxhole-ctx'];
-    const res = spawnSync(mcp.command, mcp.args, { env, input: '', encoding: 'utf8' });
-    expect(res).toMatchObject({ status: 0, stdout: '' });
+    for (const variant of [env, { ...env, HOME: tempDir(), FOXHOLE_CTX_ROOT: REPO_ROOT }]) {
+      const res = spawnSync(mcp.command, mcp.args, { env: variant, input: '', encoding: 'utf8' });
+      expect(res).toMatchObject({ status: 0, stdout: '' });
+    }
   });
 
   it('runs ctx doctor and ctx dashboard against a fresh home directory', () => {

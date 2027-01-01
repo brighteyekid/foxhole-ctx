@@ -4,7 +4,7 @@
       "command": "sh",
       "args": [
         "-c",
-        "exec node \"${FOXHOLE_CTX_ROOT:-$HOME/foxhole-ctx}/cli/dist/cli.js\" serve"
+        "exec node \"$(printenv FOXHOLE_CTX_ROOT || echo ~/foxhole-ctx)/cli/dist/cli.js\" serve"
       ]
     }
   }
