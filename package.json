@@ -23,7 +23,7 @@
   ],
   "scripts": {
     "build": "tsc -b && chmod +x cli/dist/cli.js && npm run build -w @foxhole-ctx/brave-extension -w @foxhole-ctx/dashboard -w @foxhole-ctx/opencode-plugin",
-    "typecheck": "tsc -b --noEmit && npm run typecheck -w @foxhole-ctx/brave-extension -w @foxhole-ctx/dashboard -w @foxhole-ctx/opencode-plugin",
+    "typecheck": "tsc --noEmit -p tsconfig.check.json && npm run typecheck -w @foxhole-ctx/brave-extension -w @foxhole-ctx/dashboard",
     "test": "vitest run",
     "test:watch": "vitest",
     "check:repo": "node scripts/check-repo.mjs"

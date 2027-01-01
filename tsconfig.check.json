@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@foxhole-ctx/core": ["./packages/core/src/index.ts"],
+      "@foxhole-ctx/storage": ["./packages/storage/src/index.ts"],
+      "@foxhole-ctx/retrieval": ["./packages/retrieval/src/index.ts"],
+      "@foxhole-ctx/adapter-opencode": ["./packages/adapters/opencode/src/index.ts"],
+      "@foxhole-ctx/daemon": ["./apps/daemon/src/index.ts"],
+      "@foxhole-ctx/mcp": ["./integrations/mcp/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/adapters/*/src/**/*.ts",
+    "apps/daemon/src/**/*.ts",
+    "integrations/*/src/**/*.ts",
+    "cli/src/**/*.ts"
+  ]
+}
