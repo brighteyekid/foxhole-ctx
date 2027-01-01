@@ -45,14 +45,7 @@ export function scoreMemoryRelevance(
   const searchScore = bm25Score !== undefined ? Math.min(3.0, 1.5 / (1 + Math.abs(bm25Score))) : 0;
 
   return (
-    pinnedScore +
-    nsScore +
-    activeScore +
-    kindScore +
-    recencyScore +
-    provenanceScore +
-    confidenceScore +
-    searchScore
+    pinnedScore + nsScore + activeScore + kindScore + recencyScore + provenanceScore + confidenceScore + searchScore
   );
 }
 
@@ -64,10 +57,7 @@ export function buildContextPack(store: FoxholeStore, options: BuildPackOptions)
   const isoTime = new Date(generatedAt).toISOString();
 
   const globalPinned = store.listMemories({ namespace: 'global', pinnedOnly: true, limit: 30 });
-  const projectPinned =
-    namespace === 'global'
-      ? []
-      : store.listMemories({ namespace, pinnedOnly: true, limit: 30 });
+  const projectPinned = namespace === 'global' ? [] : store.listMemories({ namespace, pinnedOnly: true, limit: 30 });
 
   const pinnedMemories = dedupeMemories([...globalPinned, ...projectPinned]);
   const pinnedIds = new Set(pinnedMemories.map((m) => m.id));
@@ -125,7 +115,10 @@ export function buildContextPack(store: FoxholeStore, options: BuildPackOptions)
       const key = `${src.source_app}|${src.session_id ?? ''}|${src.source_ref ?? ''}`;
       if (!sourceRefs.has(key)) {
         const ts = new Date(src.captured_at).toISOString();
-        sourceRefs.set(key, `- ${src.source_app} (${truncateText(toSingleLine(src.session_id ?? src.source_ref ?? mem.id), 120)}) @ ${ts}`);
+        sourceRefs.set(
+          key,
+          `- ${src.source_app} (${truncateText(toSingleLine(src.session_id ?? src.source_ref ?? mem.id), 120)}) @ ${ts}`,
+        );
       }
     }
   };

@@ -231,10 +231,7 @@ describe('FoxholeStore core storage & retrieval', () => {
 
       // Untrusted reject/archive on pinned row is blocked
       expect(() =>
-        store.applyFeedback(
-          { memory_id: pinned.id, action: 'archive', actor: 'agent' },
-          { trustedUserAction: false },
-        ),
+        store.applyFeedback({ memory_id: pinned.id, action: 'archive', actor: 'agent' }, { trustedUserAction: false }),
       ).toThrowError(FoxholeError);
     } finally {
       store.close();

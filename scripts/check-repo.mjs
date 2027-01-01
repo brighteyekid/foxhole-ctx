@@ -13,7 +13,10 @@ const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--
 
 const rules = [
   ['personal path', /(?:\/home\/|\/Users\/|[A-Z]:\\Users\\)[A-Za-z0-9._-]+/g],
-  ['email address', /\b[A-Za-z0-9._%+-]+@(?!(?:[A-Za-z0-9-]+\.)*example(?:\.(?:com|org|net))?\b)[A-Za-z0-9-]+\.[A-Za-z]{2,}\b/g],
+  [
+    'email address',
+    /\b[A-Za-z0-9._%+-]+@(?!(?:[A-Za-z0-9-]+\.)*example(?:\.(?:com|org|net))?\b)[A-Za-z0-9-]+\.[A-Za-z]{2,}\b/g,
+  ],
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----\s*[A-Za-z0-9+/=]{20,}/g],
   ['AWS key', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g],
   ['GitHub token', /\b(?:gh[opusr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/g],

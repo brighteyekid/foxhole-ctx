@@ -40,8 +40,20 @@ describe('secret redaction', () => {
   it('handles hostile input at the message size limit without catastrophic backtracking', () => {
     const fill = (unit: string) => unit.repeat(Math.ceil(32_000 / unit.length)).slice(0, 32_000);
     const hostile = [
-      '\n', ' ', 'SECRET', 'SECRET=', 'eyJaaaaaaaaaaaa-', 'eyJaaaaaaaaaa.', 'postgres://a:', 'postgres://::::',
-      'a://b:c', 'Bearer ', '"password":"', '"token" ', '\nCookie', ['-----BEGIN PRIVATE', 'KEY-----'].join(' '),
+      '\n',
+      ' ',
+      'SECRET',
+      'SECRET=',
+      'eyJaaaaaaaaaaaa-',
+      'eyJaaaaaaaaaa.',
+      'postgres://a:',
+      'postgres://::::',
+      'a://b:c',
+      'Bearer ',
+      '"password":"',
+      '"token" ',
+      '\nCookie',
+      ['-----BEGIN PRIVATE', 'KEY-----'].join(' '),
     ];
     for (const unit of hostile) {
       const started = performance.now();
@@ -95,11 +107,25 @@ describe('secret redaction', () => {
       source: 'agy',
       idempotency_key: FAKE_SECRETS.github,
     });
-    store.applyFeedback({ memory_id: memory.id, action: 'archive', reason: dump.slice(0, 500), actor: FAKE_SECRETS.github });
+    store.applyFeedback({
+      memory_id: memory.id,
+      action: 'archive',
+      reason: dump.slice(0, 500),
+      actor: FAKE_SECRETS.github,
+    });
 
     const db = new Database(store.dbPath, { readonly: true });
     try {
-      for (const table of ['projects', 'sessions', 'messages', 'memories', 'memory_sources', 'agent_events', 'handoffs', 'audit_logs']) {
+      for (const table of [
+        'projects',
+        'sessions',
+        'messages',
+        'memories',
+        'memory_sources',
+        'agent_events',
+        'handoffs',
+        'audit_logs',
+      ]) {
         const rows = JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all());
         expect(rows.length, table).toBeGreaterThan(2);
         for (const needle of SECRET_NEEDLES) expect(rows, table).not.toContain(needle);
@@ -113,7 +139,10 @@ describe('secret redaction', () => {
       expect(store.searchMemories({ query: needle, limit: 8 })).toEqual([]);
     }
     // The raw files also cover FTS shadow tables. FTS5 lowercases its terms.
-    const raw = ['', '-wal'].map((s) => fs.readFileSync(`${store.dbPath}${s}`, 'latin1')).join('').toLowerCase();
+    const raw = ['', '-wal']
+      .map((s) => fs.readFileSync(`${store.dbPath}${s}`, 'latin1'))
+      .join('')
+      .toLowerCase();
     for (const needle of SECRET_NEEDLES) expect(raw).not.toContain(needle.toLowerCase());
     expect(session.messages_added).toBe(2);
   });

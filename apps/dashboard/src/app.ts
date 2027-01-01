@@ -73,7 +73,13 @@ function setSignedIn(signedIn: boolean): void {
 /** Runs a UI action and shows any failure in the banner instead of losing it as an unhandled rejection. */
 function run(action: () => Promise<void>): void {
   action().catch((err: unknown) => {
-    showBanner(err instanceof TypeError ? 'The daemon is not running. Start it with "ctx daemon start".' : err instanceof Error ? err.message : 'Request failed.');
+    showBanner(
+      err instanceof TypeError
+        ? 'The daemon is not running. Start it with "ctx daemon start".'
+        : err instanceof Error
+          ? err.message
+          : 'Request failed.',
+    );
   });
 }
 
@@ -136,10 +142,12 @@ function metaRow(...parts: Array<string | HTMLElement | false | null | undefined
 function actionButton(label: string, action: () => Promise<unknown>, className?: string): HTMLButtonElement {
   const button = createEl('button', className, label);
   button.type = 'button';
-  button.addEventListener('click', () => run(async () => {
-    await action();
-    await refreshAll();
-  }));
+  button.addEventListener('click', () =>
+    run(async () => {
+      await action();
+      await refreshAll();
+    }),
+  );
   return button;
 }
 
@@ -239,7 +247,10 @@ function renderTasksAndHandoffs(memories: MemoryItem[], handoffs: HandoffItem[])
     'tasks-handoffs-list',
     [
       ...handoffs.slice(0, 5).map((h) => {
-        const row = item(metaRow(`Handoff from ${h.source_agent}`, formatTime(h.created_at)), createEl('div', 'text', h.summary));
+        const row = item(
+          metaRow(`Handoff from ${h.source_agent}`, formatTime(h.created_at)),
+          createEl('div', 'text', h.summary),
+        );
         if (h.next_steps.length > 0) row.append(createEl('p', 'muted', `Next: ${h.next_steps.join('; ')}`));
         return row;
       }),
@@ -261,9 +272,7 @@ function renderMemories(memories: MemoryItem[]): void {
     memories.map((m) => {
       const sources = [...new Set((m.sources ?? []).map((s) => s.source_app))].join(', ');
       const actions = createEl('div', 'actions');
-      actions.append(
-        actionButton(m.pinned ? 'Unpin' : 'Pin', () => memoryAction(m.id, 'pin', { pinned: !m.pinned })),
-      );
+      actions.append(actionButton(m.pinned ? 'Unpin' : 'Pin', () => memoryAction(m.id, 'pin', { pinned: !m.pinned })));
       if (m.machine_generated || m.status === 'disputed') {
         actions.append(actionButton('Confirm', () => memoryAction(m.id, 'feedback', { action: 'confirm' })));
       }
@@ -298,7 +307,10 @@ function renderConflicts(disputed: MemoryItem[]): void {
       const peer = disputed.find(
         (other) => other.id !== m.id && other.namespace === m.namespace && other.normalized_key === m.normalized_key,
       );
-      const row = item(createEl('div', 'text', m.content), metaRow(m.namespace, m.created_by, formatTime(m.updated_at)));
+      const row = item(
+        createEl('div', 'text', m.content),
+        metaRow(m.namespace, m.created_by, formatTime(m.updated_at)),
+      );
       if (peer) {
         const actions = createEl('div', 'actions');
         actions.append(
@@ -325,7 +337,12 @@ function renderSessions(sessions: SessionItem[]): void {
       actions.append(button);
       return item(
         createEl('div', undefined, title),
-        metaRow(s.source_app, s.namespace, `${s.message_count} ${s.message_count === 1 ? 'message' : 'messages'}`, formatTime(s.captured_at)),
+        metaRow(
+          s.source_app,
+          s.namespace,
+          `${s.message_count} ${s.message_count === 1 ? 'message' : 'messages'}`,
+          formatTime(s.captured_at),
+        ),
         actions,
       );
     }),
@@ -368,51 +385,62 @@ document.addEventListener('DOMContentLoaded', () => {
 
   qs<HTMLButtonElement>('refresh-btn').addEventListener('click', () => run(refreshAll));
 
-  qs<HTMLButtonElement>('gen-pair-btn').addEventListener('click', () => run(async () => {
-    const res = await api<{ code: string; expires_at: number }>('/v1/pair/code', {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
-    qs('pair-output').textContent = res.code;
-    showBanner('Enter the code in the extension within two minutes.');
-  }));
+  qs<HTMLButtonElement>('gen-pair-btn').addEventListener('click', () =>
+    run(async () => {
+      const res = await api<{ code: string; expires_at: number }>('/v1/pair/code', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      qs('pair-output').textContent = res.code;
+      showBanner('Enter the code in the extension within two minutes.');
+    }),
+  );
 
-  qs<HTMLInputElement>('mem-search-input').addEventListener('input', (ev) => run(async () => {
-    const request = ++latestSearch;
-    const q = (ev.target as HTMLInputElement).value.trim();
-    if (!q) {
-      await refreshAll();
-      return;
-    }
-    const res = await api<{ memories: Array<{ id: string; namespace: string; kind: string; content: string; status?: string; pinned?: boolean; updated_at: number }> }>(
-      '/v1/context/search',
-      {
+  qs<HTMLInputElement>('mem-search-input').addEventListener('input', (ev) =>
+    run(async () => {
+      const request = ++latestSearch;
+      const q = (ev.target as HTMLInputElement).value.trim();
+      if (!q) {
+        await refreshAll();
+        return;
+      }
+      const res = await api<{
+        memories: Array<{
+          id: string;
+          namespace: string;
+          kind: string;
+          content: string;
+          status?: string;
+          pinned?: boolean;
+          updated_at: number;
+        }>;
+      }>('/v1/context/search', {
         method: 'POST',
         body: JSON.stringify({
           query: q,
           namespace: selectedNamespace || undefined,
           limit: 8,
         }),
-      },
-    );
-    // A slower response to an older query must not replace newer results.
-    if (request !== latestSearch) return;
-    renderMemories(
-      res.memories.map((h) => ({
-        id: h.id,
-        namespace: h.namespace,
-        kind: h.kind,
-        content: h.content,
-        status: h.status ?? 'active',
-        confidence: 1,
-        pinned: Boolean(h.pinned),
-        created_by: 'search',
-        machine_generated: false,
-        normalized_key: null,
-        updated_at: h.updated_at,
-      })),
-    );
-  }));
+      });
+      // A slower response to an older query must not replace newer results.
+      if (request !== latestSearch) return;
+      renderMemories(
+        res.memories.map((h) => ({
+          id: h.id,
+          namespace: h.namespace,
+          kind: h.kind,
+          content: h.content,
+          status: h.status ?? 'active',
+          confidence: 1,
+          pinned: Boolean(h.pinned),
+          created_by: 'search',
+          machine_generated: false,
+          normalized_key: null,
+          updated_at: h.updated_at,
+        })),
+      );
+    }),
+  );
 
   qs<HTMLFormElement>('retention-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
@@ -433,15 +461,22 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  qs<HTMLButtonElement>('prune-btn').addEventListener('click', () => run(async () => {
-    if (!confirm('Delete conversations and archive memories that are past their limit? Deleted conversations cannot be recovered.')) return;
-    const res = await api<{ pruned_sessions: number; pruned_memories: number }>('/v1/retention/prune', {
-      method: 'POST',
-      body: JSON.stringify({ namespace: selectedNamespace || undefined }),
-    });
-    showBanner(`Conversations deleted: ${res.pruned_sessions}. Memories archived: ${res.pruned_memories}.`);
-    await refreshAll();
-  }));
+  qs<HTMLButtonElement>('prune-btn').addEventListener('click', () =>
+    run(async () => {
+      if (
+        !confirm(
+          'Delete conversations and archive memories that are past their limit? Deleted conversations cannot be recovered.',
+        )
+      )
+        return;
+      const res = await api<{ pruned_sessions: number; pruned_memories: number }>('/v1/retention/prune', {
+        method: 'POST',
+        body: JSON.stringify({ namespace: selectedNamespace || undefined }),
+      });
+      showBanner(`Conversations deleted: ${res.pruned_sessions}. Memories archived: ${res.pruned_memories}.`);
+      await refreshAll();
+    }),
+  );
 
   qs<HTMLFormElement>('signin-form').addEventListener('submit', (ev) => {
     ev.preventDefault();

@@ -10,7 +10,9 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 14px/1.5 system-ui, sans-serif;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
 }
 
 h1,
@@ -33,7 +35,9 @@ h2 {
 }
 
 code {
-  font: 13px ui-monospace, monospace;
+  font:
+    13px ui-monospace,
+    monospace;
 }
 
 .muted {
@@ -269,7 +273,9 @@ label {
 }
 
 #pair-output {
-  font: 600 16px ui-monospace, monospace;
+  font:
+    600 16px ui-monospace,
+    monospace;
 }
 
 dl {

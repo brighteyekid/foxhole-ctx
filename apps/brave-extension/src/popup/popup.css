@@ -11,7 +11,9 @@ body {
   width: 348px;
   background: var(--surface);
   color: var(--ink);
-  font: 13px/1.45 system-ui, sans-serif;
+  font:
+    13px/1.45 system-ui,
+    sans-serif;
 }
 
 header,

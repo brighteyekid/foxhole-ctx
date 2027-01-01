@@ -71,9 +71,10 @@ function trimProvenance(hits: SearchHit[]): SearchHit[] {
 }
 
 /** Creates an MCP Server instance registering the 7 bounded Foxhole Context tools. */
-export function createFoxholeMcpServer(
-  config: FoxholeConfig = resolveFoxholeConfig(),
-): { server: McpServer; backend: FoxholeBackendClient } {
+export function createFoxholeMcpServer(config: FoxholeConfig = resolveFoxholeConfig()): {
+  server: McpServer;
+  backend: FoxholeBackendClient;
+} {
   const backend = new FoxholeBackendClient(config);
 
   const server = new McpServer({
@@ -128,7 +129,11 @@ export function createFoxholeMcpServer(
     async (args) => {
       const input = SearchInputSchema.parse(args);
       const found = await backend.search(input);
-      const result = { memories: trimProvenance(found.memories), messages: trimProvenance(found.messages), truncated: false };
+      const result = {
+        memories: trimProvenance(found.memories),
+        messages: trimProvenance(found.messages),
+        truncated: false,
+      };
       // Transcript matches go first, because curated memories are the more useful half.
       while (JSON.stringify(result).length > MAX_SEARCH_CHARS && result.memories.length + result.messages.length > 1) {
         (result.messages.length > 0 ? result.messages : result.memories).pop();
@@ -187,7 +192,10 @@ export function createFoxholeMcpServer(
       title: SessionImportSchema.shape.title.optional(),
       url: SessionImportSchema.shape.url.optional(),
       messages: z.array(CapturedMessageInputSchema.strict()).max(500).optional(),
-      events: z.array(AgentEventInputSchema.omit({ namespace: true }).strict()).max(100).optional(),
+      events: z
+        .array(AgentEventInputSchema.omit({ namespace: true }).strict())
+        .max(100)
+        .optional(),
       idempotency_key: SessionImportSchema.shape.idempotency_key.optional(),
     },
     async (args) => {

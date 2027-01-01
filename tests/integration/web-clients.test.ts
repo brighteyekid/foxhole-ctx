@@ -18,10 +18,22 @@ describe('dashboard rendering', () => {
     store.writeMemory(fact(`one ${PAYLOAD}`, { normalized_key: 'k' }));
     store.writeMemory(fact(`two ${PAYLOAD}`, { normalized_key: 'k' }));
     store.ensureProject({ name: PAYLOAD, namespace: 'evil' });
-    store.createHandoff({ namespace: 'demo', summary: PAYLOAD, next_steps: [PAYLOAD], open_files: [], blockers: [], source: PAYLOAD });
+    store.createHandoff({
+      namespace: 'demo',
+      summary: PAYLOAD,
+      next_steps: [PAYLOAD],
+      open_files: [],
+      blockers: [],
+      source: PAYLOAD,
+    });
     store.importSession({
-      namespace: 'demo', source_app: 'chatgpt', source_session_id: 'x', title: PAYLOAD, capture_method: 'extension',
-      extract_memories: false, messages: [{ sequence: 0, role: 'user', content: `message ${PAYLOAD}` }],
+      namespace: 'demo',
+      source_app: 'chatgpt',
+      source_session_id: 'x',
+      title: PAYLOAD,
+      capture_method: 'extension',
+      extract_memories: false,
+      messages: [{ sequence: 0, role: 'user', content: `message ${PAYLOAD}` }],
     });
 
     const html = (await daemon.call('GET', '/')).body;
@@ -54,10 +66,19 @@ describe('dashboard rendering', () => {
     await vi.waitFor(() => expect(document.getElementById('sessions-list')!.children.length).toBe(1));
     expect(window.location.hash).toBe('');
     document.querySelector<HTMLButtonElement>('#sessions-list button')!.click();
-    await vi.waitFor(() => expect(document.getElementById('transcript-view')!.textContent).toContain('message <script>'));
+    await vi.waitFor(() =>
+      expect(document.getElementById('transcript-view')!.textContent).toContain('message <script>'),
+    );
 
     expect(document.querySelectorAll('main script, main img, [onerror]')).toHaveLength(0);
-    for (const id of ['memories-list', 'conflicts-list', 'tasks-handoffs-list', 'projects-list', 'sessions-list', 'transcript-view']) {
+    for (const id of [
+      'memories-list',
+      'conflicts-list',
+      'tasks-handoffs-list',
+      'projects-list',
+      'sessions-list',
+      'transcript-view',
+    ]) {
       expect(document.getElementById(id)!.textContent, id).toContain(PAYLOAD);
     }
     window.close();
@@ -88,7 +109,12 @@ describe('Brave extension', () => {
       },
     };
     vm.runInNewContext(fs.readFileSync(dist('apps/brave-extension/dist/background.js'), 'utf8'), {
-      chrome, fetch: fetchImpl, Headers, URLSearchParams, AbortSignal, console,
+      chrome,
+      fetch: fetchImpl,
+      Headers,
+      URLSearchParams,
+      AbortSignal,
+      console,
     });
     const send = (msg: unknown, sender: object = ownPage) =>
       new Promise<any>((resolve) => {
@@ -100,7 +126,13 @@ describe('Brave extension', () => {
   const capture = (messages: unknown, metadata: object = {}) => ({
     type: 'BG_CAPTURE_SESSION',
     namespace: 'demo',
-    metadata: { sourceApp: 'chatgpt', sourceSessionId: 's1', url: 'https://chatgpt.com/c/1', adapterVersion: 'v', ...metadata },
+    metadata: {
+      sourceApp: 'chatgpt',
+      sourceSessionId: 's1',
+      url: 'https://chatgpt.com/c/1',
+      adapterVersion: 'v',
+      ...metadata,
+    },
     messages,
   });
   const message = (i: number, text = `m${i}`) => ({ key: `k${i}`, role: 'user', text, sequence: i });
@@ -109,7 +141,11 @@ describe('Brave extension', () => {
     const manifest = JSON.parse(fs.readFileSync(dist('apps/brave-extension/dist/manifest.json'), 'utf8'));
     expect(manifest.permissions.sort()).toEqual(['activeTab', 'scripting', 'storage']);
     expect(manifest.host_permissions.sort()).toEqual([
-      'http://127.0.0.1:4777/*', 'https://chat.openai.com/*', 'https://chatgpt.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*',
+      'http://127.0.0.1:4777/*',
+      'https://chat.openai.com/*',
+      'https://chatgpt.com/*',
+      'https://claude.ai/*',
+      'https://gemini.google.com/*',
     ]);
     expect(manifest).not.toHaveProperty('externally_connectable');
     expect(manifest).not.toHaveProperty('web_accessible_resources');
@@ -117,7 +153,9 @@ describe('Brave extension', () => {
 
   it('never assigns HTML from a page or the daemon', () => {
     for (const dir of ['apps/brave-extension/src', 'apps/dashboard/src']) {
-      for (const file of fs.readdirSync(dist(dir), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'))) {
+      for (const file of fs
+        .readdirSync(dist(dir), { recursive: true, encoding: 'utf8' })
+        .filter((f) => f.endsWith('.ts'))) {
         expect(fs.readFileSync(path.join(dist(dir), file), 'utf8'), file).not.toMatch(
           /\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write|\beval\(/,
         );
@@ -145,8 +183,12 @@ describe('Brave extension', () => {
     const fetchImpl = vi.fn();
     const { send } = loadBackground(fetchImpl as never);
     for (const bad of [
-      capture('nope'), capture([null]), capture([{ ...message(0), role: 'root' }]), capture([{ ...message(0), text: 5 }]),
-      capture([message(0)], { sourceApp: 'other' }), capture([message(0)], { url: 'javascript:alert(1)' }),
+      capture('nope'),
+      capture([null]),
+      capture([{ ...message(0), role: 'root' }]),
+      capture([{ ...message(0), text: 5 }]),
+      capture([message(0)], { sourceApp: 'other' }),
+      capture([message(0)], { url: 'javascript:alert(1)' }),
       { ...capture([message(0)]), metadata: null },
     ]) {
       expect(await send(bad)).toMatchObject({ ok: false });
@@ -163,7 +205,11 @@ describe('Brave extension', () => {
       const res = await daemon.app.inject({
         method: init.method as 'POST',
         url: new URL(url).pathname,
-        headers: { ...Object.fromEntries(new Headers(init.headers).entries()), host: '127.0.0.1:4777', ...extensionHeaders },
+        headers: {
+          ...Object.fromEntries(new Headers(init.headers).entries()),
+          host: '127.0.0.1:4777',
+          ...extensionHeaders,
+        },
         payload: init.body as string,
       });
       return new Response(res.body, { status: res.statusCode });

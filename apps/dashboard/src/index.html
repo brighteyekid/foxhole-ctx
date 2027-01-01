@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -12,7 +12,9 @@
       <form id="signin-form">
         <img src="/logo.svg" alt="" width="44" height="44" />
         <h1>Sign in to your dashboard</h1>
-        <p class="muted">Run <code>ctx dashboard</code> in a terminal and open the link it prints, or enter the code from that link.</p>
+        <p class="muted">
+          Run <code>ctx dashboard</code> in a terminal and open the link it prints, or enter the code from that link.
+        </p>
         <label for="signin-code">One-time code</label>
         <input id="signin-code" type="text" placeholder="ABCD-1234" autocomplete="off" spellcheck="false" required />
         <button type="submit" class="primary">Sign in</button>
@@ -28,7 +30,9 @@
         <nav aria-label="Dashboard">
           <button type="button" data-tab="overview" aria-current="page">Overview</button>
           <button type="button" data-tab="memories">Memories</button>
-          <button type="button" data-tab="conflicts">Conflicts <span id="conflict-count" class="count" hidden></span></button>
+          <button type="button" data-tab="conflicts">
+            Conflicts <span id="conflict-count" class="count" hidden></span>
+          </button>
           <button type="button" data-tab="sessions">Conversations</button>
           <button type="button" data-tab="health">Settings</button>
         </nav>
@@ -60,7 +64,9 @@
         </div>
 
         <div id="tab-conflicts" class="panel" hidden>
-          <p class="muted">These memories contradict each other. Agents see them marked as disputed until you keep one.</p>
+          <p class="muted">
+            These memories contradict each other. Agents see them marked as disputed until you keep one.
+          </p>
           <div id="conflicts-list" class="list"></div>
         </div>
 

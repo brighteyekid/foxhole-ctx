@@ -16,7 +16,9 @@ describe('portability', () => {
 
     const hooks = JSON.parse(read('integrations/agy/hooks.json'))['foxhole-ctx-lifecycle'];
     const commands = new Set<string>([
-      hooks.SessionStart[0].command, hooks.PostToolUse[0].hooks[0].command, hooks.Stop[0].command,
+      hooks.SessionStart[0].command,
+      hooks.PostToolUse[0].hooks[0].command,
+      hooks.Stop[0].command,
     ]);
     for (const command of commands) {
       for (const variant of [env, { ...env, HOME: tempDir(), FOXHOLE_CTX_ROOT: REPO_ROOT }]) {
@@ -53,7 +55,9 @@ describe('portability', () => {
     const config = path.join(home, '.config/opencode/opencode.json');
     fs.mkdirSync(path.dirname(config), { recursive: true });
     fs.writeFileSync(config, '{"provider":{"x":1}}', { mode: 0o600 });
-    execFileSync(process.execPath, [path.join(REPO_ROOT, 'scripts/wire-opencode.mjs')], { env: { ...process.env, HOME: home } });
+    execFileSync(process.execPath, [path.join(REPO_ROOT, 'scripts/wire-opencode.mjs')], {
+      env: { ...process.env, HOME: home },
+    });
     expect(JSON.parse(fs.readFileSync(config, 'utf8'))).toEqual({
       provider: { x: 1 },
       plugins: [path.join(REPO_ROOT, 'integrations/opencode-plugin')],
@@ -66,7 +70,11 @@ describe('AGY retry queue', () => {
   it('redacts queued requests and drops ones the daemon will never accept', async () => {
     const config = { ...resolveFoxholeConfig({ FOXHOLE_CTX_HOME: tempDir() }), port: 9 };
     const event = (summary: string) => ({
-      conversationId: 'c', agentId: 'agy', workspacePath: '/x/demo', eventType: 'error' as const, summary,
+      conversationId: 'c',
+      agentId: 'agy',
+      workspacePath: '/x/demo',
+      eventType: 'error' as const,
+      summary,
       payload: { note: FAKE_SECRETS.github },
     });
     await new FoxholeAgyAdapter({ config }).onEvent(event('offline'));

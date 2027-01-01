@@ -33,11 +33,7 @@ export default async function DocPage({ params }: PageProps<'/docs/[slug]'>) {
     <div className="docs">
       <nav className="docs-nav" aria-label="Documentation">
         {docs.map((item) => (
-          <Link
-            key={item.slug}
-            href={`/docs/${item.slug}`}
-            aria-current={item.slug === slug ? 'page' : undefined}
-          >
+          <Link key={item.slug} href={`/docs/${item.slug}`} aria-current={item.slug === slug ? 'page' : undefined}>
             {item.title}
           </Link>
         ))}

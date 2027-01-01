@@ -1,12 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
-import {
-  ensurePrivateDir,
-  FoxholeError,
-  sha256Hex,
-  writePrivateFile,
-  type FoxholeConfig,
-} from '@foxhole-ctx/core';
+import { ensurePrivateDir, FoxholeError, sha256Hex, writePrivateFile, type FoxholeConfig } from '@foxhole-ctx/core';
 
 /** An extension code must never buy dashboard access, which carries full local privileges. */
 export type PairingPurpose = 'extension' | 'dashboard';
@@ -116,9 +110,7 @@ export function redeemPairingCode(
   const now = Date.now();
   const token = randomBytes(32).toString('hex');
   const clientId = `ext_${randomBytes(6).toString('hex')}`;
-  const clients = loadPairedClients(config).filter(
-    (c) => !(extensionId && c.extensionId === extensionId),
-  );
+  const clients = loadPairedClients(config).filter((c) => !(extensionId && c.extensionId === extensionId));
 
   clients.push({
     clientId,
@@ -185,11 +177,7 @@ export function isAllowedHost(hostHeader: string | undefined, port: number): boo
     return false;
   }
   const normalized = hostHeader.trim().toLowerCase();
-  const allowed = new Set([
-    `127.0.0.1:${port}`,
-    `localhost:${port}`,
-    `[::1]:${port}`,
-  ]);
+  const allowed = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
   return allowed.has(normalized);
 }
 
@@ -203,11 +191,7 @@ export function extensionIdFromOrigin(origin: string | undefined): string | unde
  * Strict CORS/Origin allowlist: the local dashboard, plus extensions that have paired. An extension that
  * has not paired yet may only reach the routes it needs to pair.
  */
-export function isAllowedOrigin(
-  origin: string | undefined,
-  config: FoxholeConfig,
-  isPairingRoute = false,
-): boolean {
+export function isAllowedOrigin(origin: string | undefined, config: FoxholeConfig, isPairingRoute = false): boolean {
   if (origin === undefined) {
     return true;
   }

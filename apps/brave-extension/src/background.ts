@@ -99,7 +99,10 @@ async function loadState(): Promise<ExtensionState> {
     'capturedKeysBySession',
   ]);
   return {
-    daemonUrl: typeof stored.daemonUrl === 'string' && LOOPBACK_URL.test(stored.daemonUrl) ? stored.daemonUrl : DEFAULT_DAEMON_URL,
+    daemonUrl:
+      typeof stored.daemonUrl === 'string' && LOOPBACK_URL.test(stored.daemonUrl)
+        ? stored.daemonUrl
+        : DEFAULT_DAEMON_URL,
     token: typeof stored.token === 'string' ? stored.token : null,
     clientId: typeof stored.clientId === 'string' ? stored.clientId : null,
     lastNamespace: typeof stored.lastNamespace === 'string' ? stored.lastNamespace : 'global',
@@ -110,11 +113,7 @@ async function loadState(): Promise<ExtensionState> {
   };
 }
 
-async function daemonFetch<T>(
-  state: ExtensionState,
-  route: string,
-  init: RequestInit = {},
-): Promise<T> {
+async function daemonFetch<T>(state: ExtensionState, route: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers ?? {});
   if (state.token) {
     headers.set('Authorization', `Bearer ${state.token}`);
@@ -162,9 +161,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         daemonReachable = false;
       }
 
-      let projects: Array<{ namespace: string; name: string }> = [
-        { namespace: 'global', name: 'Global' },
-      ];
+      let projects: Array<{ namespace: string; name: string }> = [{ namespace: 'global', name: 'Global' }];
       let authValid = false;
       if (daemonReachable && state.token) {
         try {
@@ -225,14 +222,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!name) {
         throw new Error('Project name is required.');
       }
-      const data = await daemonFetch<{ project: { namespace: string; name: string } }>(
-        state,
-        '/v1/projects',
-        {
-          method: 'POST',
-          body: JSON.stringify({ name }),
-        },
-      );
+      const data = await daemonFetch<{ project: { namespace: string; name: string } }>(state, '/v1/projects', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+      });
       await chrome.storage.local.set({ lastNamespace: data.project.namespace });
       return { ok: true, project: data.project };
     }

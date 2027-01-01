@@ -5,7 +5,10 @@
  */
 export function sanitizeFtsQuery(raw: string): string {
   // SQLite reads MATCH text as a C string, so a NUL would cut off the closing quote.
-  const trimmed = raw.slice(0, 500).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  const trimmed = raw
+    .slice(0, 500)
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .trim();
   if (!trimmed) {
     return '';
   }

@@ -22,7 +22,9 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 17px/1.6 var(--font-sans), sans-serif;
+  font:
+    17px/1.6 var(--font-sans),
+    sans-serif;
 }
 
 h1,
@@ -108,7 +110,9 @@ body:has(.home) .site-header {
   display: flex;
   align-items: center;
   gap: 10px;
-  font: 600 19px var(--font-display), sans-serif;
+  font:
+    600 19px var(--font-display),
+    sans-serif;
 }
 
 .site-footer {
@@ -137,7 +141,9 @@ body:has(.home) .site-footer {
   border-radius: 8px;
   background: var(--moss);
   color: var(--on-moss);
-  font: 500 16px/1.2 var(--font-sans), sans-serif;
+  font:
+    500 16px/1.2 var(--font-sans),
+    sans-serif;
   text-decoration: none;
   cursor: pointer;
 }
@@ -305,7 +311,9 @@ mark[data-on='true'] {
 .term {
   min-height: 100%;
   padding: 20px 24px;
-  font: 14px/1.65 var(--font-mono), monospace;
+  font:
+    14px/1.65 var(--font-mono),
+    monospace;
   overflow-wrap: anywhere;
 }
 
@@ -356,7 +364,9 @@ mark[data-on='true'] {
   border-radius: 6px;
   background: var(--surface);
   color: var(--ink);
-  font: 500 14px var(--font-sans), sans-serif;
+  font:
+    500 14px var(--font-sans),
+    sans-serif;
   cursor: pointer;
 }
 
@@ -442,7 +452,9 @@ mark[data-on='true'] {
   border-radius: 13px;
   background: none;
   color: var(--ink);
-  font: 500 13px/1.2 var(--font-sans), sans-serif;
+  font:
+    500 13px/1.2 var(--font-sans),
+    sans-serif;
   cursor: pointer;
 }
 
@@ -549,7 +561,9 @@ mark[data-on='true'] {
 }
 
 .layers dt {
-  font: 600 24px/1.2 var(--font-display), sans-serif;
+  font:
+    600 24px/1.2 var(--font-display),
+    sans-serif;
 }
 
 .layers dd {

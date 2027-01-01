@@ -23,8 +23,16 @@ describe('loopback binding, Host, and Origin', () => {
   });
 
   it.each([
-    '127.0.0.1.evil.com', '127.0.0.1.evil.com:4777', 'evil.com:4777', '127.0.0.1:9999', '127.0.0.1', 'localhost',
-    '127.0.0.1:4777@evil.example', 'localhost.evil.com:4777', '0.0.0.0:4777', '',
+    '127.0.0.1.evil.com',
+    '127.0.0.1.evil.com:4777',
+    'evil.com:4777',
+    '127.0.0.1:9999',
+    '127.0.0.1',
+    'localhost',
+    '127.0.0.1:4777@evil.example',
+    'localhost.evil.com:4777',
+    '0.0.0.0:4777',
+    '',
   ])('rejects Host "%s" on every kind of route', async (host) => {
     const { call, localToken } = startDaemonApp();
     for (const url of ['/', '/v1/health', '/v1/projects', '/missing']) {
@@ -36,18 +44,25 @@ describe('loopback binding, Host, and Origin', () => {
     expect((await startDaemonApp().call('GET', '/v1/health', { headers: { host } })).statusCode).toBe(200);
   });
 
-  it.each(['https://evil.com', 'null', 'http://127.0.0.1:4777.evil.com', 'http://127.0.0.1:3000', `chrome-extension://${EXT_A}`])(
-    'blocks Origin %s even with a valid token',
-    async (value) => {
-      const { call, localToken, store } = startDaemonApp();
-      for (const method of ['POST', 'OPTIONS'] as const) {
-        const res = await call(method, '/v1/memories', { token: localToken, headers: { origin: value }, body: fact('x') });
-        expect(res.statusCode).toBe(403);
-        expect(res.headers['access-control-allow-origin']).toBeUndefined();
-      }
-      expect(store.listMemories()).toEqual([]);
-    },
-  );
+  it.each([
+    'https://evil.com',
+    'null',
+    'http://127.0.0.1:4777.evil.com',
+    'http://127.0.0.1:3000',
+    `chrome-extension://${EXT_A}`,
+  ])('blocks Origin %s even with a valid token', async (value) => {
+    const { call, localToken, store } = startDaemonApp();
+    for (const method of ['POST', 'OPTIONS'] as const) {
+      const res = await call(method, '/v1/memories', {
+        token: localToken,
+        headers: { origin: value },
+        body: fact('x'),
+      });
+      expect(res.statusCode).toBe(403);
+      expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    }
+    expect(store.listMemories()).toEqual([]);
+  });
 
   it('sends Vary and hardening headers on every response', async () => {
     const { call } = startDaemonApp();
@@ -68,7 +83,14 @@ describe('loopback binding, Host, and Origin', () => {
 describe('tokens and pairing', () => {
   it('rejects missing, malformed, and wrong tokens with 401, then limits guessing without locking out real clients', async () => {
     const { call, localToken } = startDaemonApp();
-    for (const authorization of ['', 'Bearer ', 'Bearer x', `Basic ${localToken}`, `Bearer ${localToken}x`, 'Bearer é']) {
+    for (const authorization of [
+      '',
+      'Bearer ',
+      'Bearer x',
+      `Basic ${localToken}`,
+      `Bearer ${localToken}x`,
+      'Bearer é',
+    ]) {
       expect((await call('GET', '/v1/projects', { headers: { authorization } })).statusCode).toBe(401);
     }
     let last = 0;
@@ -98,7 +120,10 @@ describe('tokens and pairing', () => {
     const daemon = startDaemonApp();
     const statuses: number[] = [];
     for (let i = 0; i < 12; i++) {
-      statuses.push((await daemon.call('POST', '/v1/pair', { headers: origin(EXT_A), body: { code: `BAD0-000${i % 10}` } })).statusCode);
+      statuses.push(
+        (await daemon.call('POST', '/v1/pair', { headers: origin(EXT_A), body: { code: `BAD0-000${i % 10}` } }))
+          .statusCode,
+      );
     }
     expect(statuses.slice(0, 10)).toEqual(Array(10).fill(401));
     expect(statuses.slice(10)).toEqual([429, 429]);
@@ -112,7 +137,9 @@ describe('tokens and pairing', () => {
 
     expect((await projects(EXT_A)).statusCode).toBe(200);
     expect((await projects(EXT_B)).statusCode).toBe(401);
-    expect((await daemon.call('POST', '/v1/unpair', { token: tokenA, headers: origin(EXT_A), body: {} })).statusCode).toBe(200);
+    expect(
+      (await daemon.call('POST', '/v1/unpair', { token: tokenA, headers: origin(EXT_A), body: {} })).statusCode,
+    ).toBe(200);
     expect((await projects(EXT_A)).statusCode).toBe(403);
     expect((await daemon.call('GET', '/v1/projects', { token: tokenA })).statusCode).toBe(401);
   });
@@ -120,7 +147,16 @@ describe('tokens and pairing', () => {
   it('keeps an extension token away from transcripts, settings, audit data, and project roots', async () => {
     const daemon = startDaemonApp();
     const token = await pair(daemon, EXT_A);
-    for (const url of ['/v1/sessions', '/v1/sessions/x', '/v1/memories', '/v1/audit', '/v1/status', '/v1/retention', '/v1/events', '/v1/handoffs']) {
+    for (const url of [
+      '/v1/sessions',
+      '/v1/sessions/x',
+      '/v1/memories',
+      '/v1/audit',
+      '/v1/status',
+      '/v1/retention',
+      '/v1/events',
+      '/v1/handoffs',
+    ]) {
       expect((await daemon.call('GET', url, { token, headers: origin(EXT_A) })).statusCode, url).toBe(403);
     }
     await daemon.call('POST', '/v1/projects', { token, body: { name: 'demo', root_path: '/' } });
@@ -135,11 +171,14 @@ describe('tokens and pairing', () => {
     const daemon = startDaemonApp();
     expect((await daemon.call('GET', '/v1/dashboard/token')).statusCode).toBe(404);
 
-    const signIn = (code: string, headers = {}) => daemon.call('POST', '/v1/dashboard/session', { body: { code }, headers });
+    const signIn = (code: string, headers = {}) =>
+      daemon.call('POST', '/v1/dashboard/session', { body: { code }, headers });
     expect((await signIn(createPairingCode(daemon.config, 'extension').code)).statusCode).toBe(401);
 
     const dashboardCode = createPairingCode(daemon.config, 'dashboard').code;
-    expect((await daemon.call('POST', '/v1/pair', { headers: origin(EXT_A), body: { code: dashboardCode } })).statusCode).toBe(401);
+    expect(
+      (await daemon.call('POST', '/v1/pair', { headers: origin(EXT_A), body: { code: dashboardCode } })).statusCode,
+    ).toBe(401);
     await pair(daemon, EXT_A);
     expect((await signIn(dashboardCode, origin(EXT_A))).statusCode).toBe(403);
 
@@ -156,7 +195,11 @@ describe('tokens and pairing', () => {
     fs.chmodSync(config.localTokenPath, 0o644);
     createPairingCode(config);
     buildDaemonApp({ store: {} as never, config });
-    for (const [file, mode] of [[dir, 0o700], [config.localTokenPath, 0o600], [config.pairingFilePath, 0o600]] as const) {
+    for (const [file, mode] of [
+      [dir, 0o700],
+      [config.localTokenPath, 0o600],
+      [config.pairingFilePath, 0o600],
+    ] as const) {
       expect(fs.statSync(file).mode & 0o777, file).toBe(mode);
     }
   });
@@ -166,8 +209,13 @@ describe('request handling', () => {
   it('reports malformed input as a client error and hides internal errors', async () => {
     const { call, localToken, store } = startDaemonApp();
     const json = { 'content-type': 'application/json' };
-    expect((await call('POST', '/v1/memories', { token: localToken, headers: json, body: '{bad' })).statusCode).toBe(400);
-    expect((await call('POST', '/v1/memories', { token: localToken, headers: { 'content-type': 'text/xml' }, body: '<a/>' })).statusCode).toBe(415);
+    expect((await call('POST', '/v1/memories', { token: localToken, headers: json, body: '{bad' })).statusCode).toBe(
+      400,
+    );
+    expect(
+      (await call('POST', '/v1/memories', { token: localToken, headers: { 'content-type': 'text/xml' }, body: '<a/>' }))
+        .statusCode,
+    ).toBe(415);
 
     vi.spyOn(store, 'listProjects').mockImplementation(() => {
       throw new Error('SQLITE_ERROR at /secret/path');
@@ -183,7 +231,9 @@ describe('request handling', () => {
   it('never returns 500 for a hostile search', async () => {
     const { call, localToken } = startDaemonApp();
     for (const query of ['foo-bar', '"unclosed', 'a:b', 'OR NOT *', "') DROP TABLE messages;--", 'a\0b']) {
-      expect((await call('POST', '/v1/context/search', { token: localToken, body: { query } })).statusCode, query).toBe(200);
+      expect((await call('POST', '/v1/context/search', { token: localToken, body: { query } })).statusCode, query).toBe(
+        200,
+      );
     }
   });
 

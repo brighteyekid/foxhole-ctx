@@ -12,7 +12,10 @@ export function ensurePrivateDir(dir: string): void {
 
 /** Atomically replaces a file with owner-only permissions, whatever mode the previous file had. */
 export function writePrivateFile(filePath: string, data: string | Buffer): void {
-  const tmpPath = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${randomBytes(6).toString('hex')}.tmp`);
+  const tmpPath = path.join(
+    path.dirname(filePath),
+    `.${path.basename(filePath)}.${randomBytes(6).toString('hex')}.tmp`,
+  );
   try {
     fs.writeFileSync(tmpPath, data, { mode: 0o600, flag: 'wx' });
     fs.renameSync(tmpPath, filePath);

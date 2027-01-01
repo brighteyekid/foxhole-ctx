@@ -24,7 +24,7 @@ export async function getDocs(): Promise<Doc[]> {
       if (!match) throw new Error(`docs/${file} needs title and description front matter`);
       const [, title, description, body] = match;
       return { slug: file.replace(/^\d+-|\.md$/g, ''), file, title, description, body };
-    })
+    }),
   );
 }
 
@@ -58,7 +58,5 @@ export async function renderMarkdown(markdown: string): Promise<string> {
     },
   });
   const html = await marked.parse(markdown);
-  return html
-    .replaceAll('<table>', '<div class="table" tabindex="0"><table>')
-    .replaceAll('</table>', '</table></div>');
+  return html.replaceAll('<table>', '<div class="table" tabindex="0"><table>').replaceAll('</table>', '</table></div>');
 }

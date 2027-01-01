@@ -72,12 +72,25 @@ describe('ctx serve over stdio', () => {
 
     const { tools } = (await server.request('tools/list')).result;
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
-      'ctx_brief', 'ctx_context', 'ctx_feedback', 'ctx_handoff', 'ctx_search', 'ctx_session', 'ctx_write',
+      'ctx_brief',
+      'ctx_context',
+      'ctx_feedback',
+      'ctx_handoff',
+      'ctx_search',
+      'ctx_session',
+      'ctx_write',
     ]);
     for (const t of tools) expect(t.inputSchema.additionalProperties, t.name).toBe(false);
 
     const written = JSON.parse(
-      (await server.tool('ctx_write', { namespace: 'demo', kind: 'decision', content: 'Use foo-bar for http://x', source: 'test' })).text,
+      (
+        await server.tool('ctx_write', {
+          namespace: 'demo',
+          kind: 'decision',
+          content: 'Use foo-bar for http://x',
+          source: 'test',
+        })
+      ).text,
     );
     expect(written.status).toBe('created');
     const found = JSON.parse((await server.tool('ctx_search', { query: 'foo-bar' })).text);
@@ -130,7 +143,9 @@ describe('ctx serve over stdio', () => {
     for (let i = 0; i < 12; i++) {
       store.writeMemory(fact(`needle ${i} ${'x'.repeat(1900)}`));
       for (let j = 0; j < 30; j++) {
-        store.writeMemory(fact(`needle ${i} ${'x'.repeat(1900)}`, { provenance: { source_ref: `${j}${'r'.repeat(500)}` } }));
+        store.writeMemory(
+          fact(`needle ${i} ${'x'.repeat(1900)}`, { provenance: { source_ref: `${j}${'r'.repeat(500)}` } }),
+        );
       }
     }
     const server = startServer(home);

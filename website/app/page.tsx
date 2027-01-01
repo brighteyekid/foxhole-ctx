@@ -70,8 +70,8 @@ export default function Home() {
               unknown hosts, origins, and tokens.
             </li>
             <li>
-              <strong>Secrets are removed first.</strong> Known key and password formats are replaced before anything
-              is saved or indexed.
+              <strong>Secrets are removed first.</strong> Known key and password formats are replaced before anything is
+              saved or indexed.
             </li>
             <li>
               <strong>Agents can&rsquo;t overrule you.</strong> They can suggest memories, but not pin them or change

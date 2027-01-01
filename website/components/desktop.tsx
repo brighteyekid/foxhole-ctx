@@ -12,7 +12,15 @@ ln -sf ~/foxhole-ctx/cli/dist/cli.js ~/.local/bin/ctx
 ctx daemon start`;
 
 const icon = (path: ReactNode) => (
-  <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.200" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg
+    viewBox="0 0 32 32"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.200"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
     {path}
   </svg>
 );

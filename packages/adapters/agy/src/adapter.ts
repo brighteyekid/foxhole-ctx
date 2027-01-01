@@ -157,11 +157,9 @@ export class FoxholeAgyAdapter implements AgentContextAdapter {
 
   public async resolveNamespace(workspacePath: string): Promise<string> {
     const resolved = path.resolve(workspacePath || process.cwd());
-    const res = await this.requestDaemon<{ project?: { namespace: string } }>(
-      'POST',
-      '/v1/projects/resolve',
-      { root_path: resolved },
-    );
+    const res = await this.requestDaemon<{ project?: { namespace: string } }>('POST', '/v1/projects/resolve', {
+      root_path: resolved,
+    });
     if (res?.project?.namespace) {
       return res.project.namespace;
     }

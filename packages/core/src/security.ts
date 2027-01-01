@@ -14,7 +14,8 @@ interface SecretPattern {
 const SECRET_PATTERNS: SecretPattern[] = [
   {
     name: 'database_uri',
-    regex: /\b(postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver):\/\/[^\s:"'<>@]{0,256}:[^\s"'<>]{1,1024}@/gi,
+    regex:
+      /\b(postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver):\/\/[^\s:"'<>@]{0,256}:[^\s"'<>]{1,1024}@/gi,
     replacement: '$1://[REDACTED]@',
   },
   {
@@ -69,12 +70,14 @@ const SECRET_PATTERNS: SecretPattern[] = [
   },
   {
     name: 'json_secret_field',
-    regex: /(["'])([A-Z0-9_-]{0,64}(?:api[_-]?key|secret|password|passwd|token|private[_-]?key)[A-Z0-9_-]{0,64})\1(\s{0,4}:\s{0,4})(["'])[^"'\n]{6,}\4/gi,
+    regex:
+      /(["'])([A-Z0-9_-]{0,64}(?:api[_-]?key|secret|password|passwd|token|private[_-]?key)[A-Z0-9_-]{0,64})\1(\s{0,4}:\s{0,4})(["'])[^"'\n]{6,}\4/gi,
     replacement: '$1$2$1$3$4[REDACTED]$4',
   },
   {
     name: 'env_secret_assignment',
-    regex: /\b([A-Z0-9_]{0,64}(?:API_KEY|SECRET|PASSWORD|PASSWD|ACCESS_TOKEN|AUTH_TOKEN|PRIVATE_KEY)[A-Z0-9_]{0,64})\s{0,4}=\s{0,4}["']?[^\s"']{8,}["']?/gi,
+    regex:
+      /\b([A-Z0-9_]{0,64}(?:API_KEY|SECRET|PASSWORD|PASSWD|ACCESS_TOKEN|AUTH_TOKEN|PRIVATE_KEY)[A-Z0-9_]{0,64})\s{0,4}=\s{0,4}["']?[^\s"']{8,}["']?/gi,
     replacement: '$1=[REDACTED]',
   },
 ];

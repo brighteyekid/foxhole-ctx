@@ -145,13 +145,10 @@ export class FoxholeOpenCodeBridge {
       return this.cachedNamespace.namespace;
     }
 
-    const remote = await this.requestDaemon<{ project?: { namespace: string } }>(
-      'POST',
-      '/v1/projects/resolve',
-      { root_path: resolvedDir },
-    );
-    const namespace =
-      remote?.project?.namespace ?? normalizeNamespace(path.basename(resolvedDir));
+    const remote = await this.requestDaemon<{ project?: { namespace: string } }>('POST', '/v1/projects/resolve', {
+      root_path: resolvedDir,
+    });
+    const namespace = remote?.project?.namespace ?? normalizeNamespace(path.basename(resolvedDir));
     this.cachedNamespace = { dir: resolvedDir, namespace, fetchedAt: now };
     return namespace;
   }
@@ -159,11 +156,7 @@ export class FoxholeOpenCodeBridge {
   /** Fetches a bounded Foxhole context pack (cached briefly to avoid per-step latency). */
   public async fetchContextMarkdown(namespace: string): Promise<string | null> {
     const now = Date.now();
-    if (
-      this.cachedPack &&
-      this.cachedPack.namespace === namespace &&
-      now - this.cachedPack.fetchedAt < 10_000
-    ) {
+    if (this.cachedPack && this.cachedPack.namespace === namespace && now - this.cachedPack.fetchedAt < 10_000) {
       return this.cachedPack.markdown;
     }
 
@@ -194,10 +187,7 @@ export class FoxholeOpenCodeBridge {
   }
 
   /** Injects bounded project context into OpenCode system prompt during context & compaction hooks. */
-  public async handleContextHook(
-    payload: OpenCodeSessionHookPayload,
-    directory: string,
-  ): Promise<void> {
+  public async handleContextHook(payload: OpenCodeSessionHookPayload, directory: string): Promise<void> {
     if (!Array.isArray(payload.system)) {
       return;
     }
@@ -218,10 +208,7 @@ export class FoxholeOpenCodeBridge {
   }
 
   /** Records verified file changes, command results, and errors from OpenCode tool completions. */
-  public async handleToolAfterHook(
-    payload: OpenCodeToolAfterPayload,
-    directory: string,
-  ): Promise<void> {
+  public async handleToolAfterHook(payload: OpenCodeToolAfterPayload, directory: string): Promise<void> {
     const namespace = await this.resolveNamespace(directory);
     const tracker = this.getOrCreateTracker(payload.sessionID, namespace);
 
@@ -260,7 +247,8 @@ export class FoxholeOpenCodeBridge {
     }
 
     if (/bash|shell|exec|command|terminal/i.test(payload.tool)) {
-      const cmd = typeof payload.input?.command === 'string' ? redactSecrets(payload.input.command).redacted : payload.tool;
+      const cmd =
+        typeof payload.input?.command === 'string' ? redactSecrets(payload.input.command).redacted : payload.tool;
       await this.requestDaemon('POST', '/v1/events', {
         namespace,
         session_id: payload.sessionID,
@@ -274,10 +262,7 @@ export class FoxholeOpenCodeBridge {
   }
 
   /** Processes subscribed OpenCode lifecycle events and persists session-end handoffs. */
-  public async handleLifecycleEvent(
-    event: OpenCodeEventPayload,
-    directory: string,
-  ): Promise<void> {
+  public async handleLifecycleEvent(event: OpenCodeEventPayload, directory: string): Promise<void> {
     const namespace = await this.resolveNamespace(directory);
     const props = (event.data ?? event.properties ?? {}) as Record<string, unknown>;
     const sessionID =

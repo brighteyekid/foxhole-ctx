@@ -45,7 +45,11 @@ import {
 const PairRequestSchema = z.object({
   code: z.string().trim().min(4).max(32),
   client_name: z.string().trim().min(1).max(100).default('brave-extension'),
-  extension_id: z.string().trim().regex(/^[a-p]{32}$/).optional(),
+  extension_id: z
+    .string()
+    .trim()
+    .regex(/^[a-p]{32}$/)
+    .optional(),
 });
 
 const PairCodeRequestSchema = z.object({
@@ -256,13 +260,7 @@ export function buildDaemonApp(options: DaemonAppOptions): FastifyInstance {
     if (originExtensionId && parsed.extension_id && parsed.extension_id !== originExtensionId) {
       throw new FoxholeError('FORBIDDEN_ORIGIN', 'extension_id does not match the request origin.', 403);
     }
-    return redeemPairingCode(
-      config,
-      parsed.code,
-      parsed.client_name,
-      originExtensionId ?? parsed.extension_id,
-      origin,
-    );
+    return redeemPairingCode(config, parsed.code, parsed.client_name, originExtensionId ?? parsed.extension_id, origin);
   });
 
   app.post('/v1/unpair', async (req) => {

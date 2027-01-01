@@ -1,36 +1,16 @@
 import { z } from 'zod';
 
-export const SOURCE_APPS = [
-  'chatgpt',
-  'claude',
-  'gemini',
-  'opencode',
-  'agy',
-  'cli',
-  'import',
-] as const;
+export const SOURCE_APPS = ['chatgpt', 'claude', 'gemini', 'opencode', 'agy', 'cli', 'import'] as const;
 
 export type SourceApp = (typeof SOURCE_APPS)[number];
 export const SourceAppSchema = z.enum(SOURCE_APPS);
 
-export const CAPTURE_METHODS = [
-  'extension',
-  'agent_hook',
-  'mcp',
-  'cli',
-  'import',
-] as const;
+export const CAPTURE_METHODS = ['extension', 'agent_hook', 'mcp', 'cli', 'import'] as const;
 
 export type CaptureMethod = (typeof CAPTURE_METHODS)[number];
 export const CaptureMethodSchema = z.enum(CAPTURE_METHODS);
 
-export const MESSAGE_ROLES = [
-  'user',
-  'assistant',
-  'system',
-  'tool',
-  'unknown',
-] as const;
+export const MESSAGE_ROLES = ['user', 'assistant', 'system', 'tool', 'unknown'] as const;
 
 export type MessageRole = (typeof MESSAGE_ROLES)[number];
 export const MessageRoleSchema = z.enum(MESSAGE_ROLES);
@@ -49,12 +29,7 @@ export const MEMORY_KINDS = [
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
 export const MemoryKindSchema = z.enum(MEMORY_KINDS);
 
-export const MEMORY_STATUSES = [
-  'active',
-  'superseded',
-  'archived',
-  'disputed',
-] as const;
+export const MEMORY_STATUSES = ['active', 'superseded', 'archived', 'disputed'] as const;
 
 export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
 export const MemoryStatusSchema = z.enum(MEMORY_STATUSES);
@@ -74,12 +49,7 @@ export const AGENT_EVENT_TYPES = [
 export type AgentEventType = (typeof AGENT_EVENT_TYPES)[number];
 export const AgentEventTypeSchema = z.enum(AGENT_EVENT_TYPES);
 
-export const FEEDBACK_ACTIONS = [
-  'confirm',
-  'reject',
-  'supersede',
-  'archive',
-] as const;
+export const FEEDBACK_ACTIONS = ['confirm', 'reject', 'supersede', 'archive'] as const;
 
 export type FeedbackAction = (typeof FEEDBACK_ACTIONS)[number];
 export const FeedbackActionSchema = z.enum(FEEDBACK_ACTIONS);

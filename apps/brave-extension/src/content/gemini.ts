@@ -41,9 +41,7 @@ export class GeminiAdapter implements ChatAdapter {
 
   public async extractMessages(): Promise<CapturedMessage[]> {
     const nodes = Array.from(
-      this.doc.querySelectorAll(
-        'user-query, model-response, [data-message-author], .query-text, .model-response-text',
-      ),
+      this.doc.querySelectorAll('user-query, model-response, [data-message-author], .query-text, .model-response-text'),
     );
 
     const filteredNodes = nodes.filter((node) => {
@@ -64,14 +62,10 @@ export class GeminiAdapter implements ChatAdapter {
     for (const node of filteredNodes) {
       const tag = node.tagName.toLowerCase();
       const authorAttr = node.getAttribute('data-message-author')?.toLowerCase();
-      const isUser =
-        tag === 'user-query' ||
-        authorAttr === 'user' ||
-        node.classList.contains('query-text');
+      const isUser = tag === 'user-query' || authorAttr === 'user' || node.classList.contains('query-text');
       const role = isUser ? 'user' : 'assistant';
 
-      const contentEl =
-        node.querySelector('.query-text, .model-response-text, .markdown') ?? node;
+      const contentEl = node.querySelector('.query-text, .model-response-text, .markdown') ?? node;
       const text = extractCleanText(contentEl);
       if (!text) continue;
 

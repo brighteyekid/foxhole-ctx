@@ -26,7 +26,8 @@ export class ClaudeAdapter implements ChatAdapter {
     const url = this.getUrl();
     const match = /\/chat\/([a-zA-Z0-9-]+)/.exec(url.pathname);
     const titleEl = this.doc.querySelector('[data-testid="chat-title-button"], header h1');
-    const title = titleEl?.textContent?.trim() || this.doc.title?.replace(/\s*[-|]\s*Claude\s*$/i, '').trim() || undefined;
+    const title =
+      titleEl?.textContent?.trim() || this.doc.title?.replace(/\s*[-|]\s*Claude\s*$/i, '').trim() || undefined;
     return {
       sourceApp: 'claude',
       sourceSessionId: match?.[1] ? `claude:${match[1]}` : undefined,

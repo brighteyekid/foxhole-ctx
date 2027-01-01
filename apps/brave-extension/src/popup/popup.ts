@@ -128,11 +128,7 @@ async function inspectActiveTab(): Promise<void> {
   }
 }
 
-async function sendMessageWithAutoInject(
-  tabId: number,
-  hostname: string,
-  payload: unknown,
-): Promise<unknown> {
+async function sendMessageWithAutoInject(tabId: number, hostname: string, payload: unknown): Promise<unknown> {
   try {
     return await chrome.tabs.sendMessage(tabId, payload);
   } catch {
@@ -164,16 +160,24 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  el('unpair-btn').addEventListener('click', () => void run(async () => {
-    await chrome.runtime.sendMessage({ type: 'BG_UNPAIR' });
-    showStatus('This browser is no longer paired.');
-    await refreshPopup();
-  }));
+  el('unpair-btn').addEventListener(
+    'click',
+    () =>
+      void run(async () => {
+        await chrome.runtime.sendMessage({ type: 'BG_UNPAIR' });
+        showStatus('This browser is no longer paired.');
+        await refreshPopup();
+      }),
+  );
 
-  el<HTMLSelectElement>('project-select').addEventListener('change', (ev) => void run(async () => {
-    const target = ev.target as HTMLSelectElement;
-    await chrome.runtime.sendMessage({ type: 'BG_SET_NAMESPACE', namespace: target.value });
-  }));
+  el<HTMLSelectElement>('project-select').addEventListener(
+    'change',
+    (ev) =>
+      void run(async () => {
+        const target = ev.target as HTMLSelectElement;
+        await chrome.runtime.sendMessage({ type: 'BG_SET_NAMESPACE', namespace: target.value });
+      }),
+  );
 
   const newProjectForm = el<HTMLFormElement>('new-proj-row');
   const setNewProjectOpen = (open: boolean) => {
@@ -201,67 +205,75 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  el('capture-btn').addEventListener('click', () => void runWithButton('capture-btn', 'Saving…', async () => {
-    const tab = await getActiveTab();
-    if (!tab?.id || !tab.url) return;
-    const extracted = (await sendMessageWithAutoInject(tab.id, new URL(tab.url).hostname, {
-      type: 'FOXHOLE_EXTRACT',
-    })) as {
-      ok: boolean;
-      error?: string;
-      metadata?: unknown;
-      messages?: unknown[];
-    };
-    if (!extracted?.ok) {
-      throw new Error(extracted?.error ?? 'The conversation could not be read.');
-    }
+  el('capture-btn').addEventListener(
+    'click',
+    () =>
+      void runWithButton('capture-btn', 'Saving…', async () => {
+        const tab = await getActiveTab();
+        if (!tab?.id || !tab.url) return;
+        const extracted = (await sendMessageWithAutoInject(tab.id, new URL(tab.url).hostname, {
+          type: 'FOXHOLE_EXTRACT',
+        })) as {
+          ok: boolean;
+          error?: string;
+          metadata?: unknown;
+          messages?: unknown[];
+        };
+        if (!extracted?.ok) {
+          throw new Error(extracted?.error ?? 'The conversation could not be read.');
+        }
 
-    const res = (await chrome.runtime.sendMessage({
-      type: 'BG_CAPTURE_SESSION',
-      namespace: el<HTMLSelectElement>('project-select').value || 'global',
-      metadata: extracted.metadata,
-      messages: extracted.messages,
-    })) as {
-      ok: boolean;
-      error?: string;
-      status?: string;
-      messages_added?: number;
-      extracted_count?: number;
-    };
-    if (!res.ok) {
-      throw new Error(res.error ?? 'The conversation could not be saved.');
-    }
-    if (res.status === 'up_to_date') {
-      showStatus('Already saved. There are no new messages.');
-      return;
-    }
-    const found = res.extracted_count ?? 0;
-    showStatus(
-      `Saved ${plural(res.messages_added ?? 0, 'message')}${found > 0 ? ` and found ${plural(found, 'memory', 'memories')}` : ''}.`,
-    );
-  }));
+        const res = (await chrome.runtime.sendMessage({
+          type: 'BG_CAPTURE_SESSION',
+          namespace: el<HTMLSelectElement>('project-select').value || 'global',
+          metadata: extracted.metadata,
+          messages: extracted.messages,
+        })) as {
+          ok: boolean;
+          error?: string;
+          status?: string;
+          messages_added?: number;
+          extracted_count?: number;
+        };
+        if (!res.ok) {
+          throw new Error(res.error ?? 'The conversation could not be saved.');
+        }
+        if (res.status === 'up_to_date') {
+          showStatus('Already saved. There are no new messages.');
+          return;
+        }
+        const found = res.extracted_count ?? 0;
+        showStatus(
+          `Saved ${plural(res.messages_added ?? 0, 'message')}${found > 0 ? ` and found ${plural(found, 'memory', 'memories')}` : ''}.`,
+        );
+      }),
+  );
 
-  el('fetch-pack-btn').addEventListener('click', () => void runWithButton('fetch-pack-btn', 'Copying…', async () => {
-    const namespace = el<HTMLSelectElement>('project-select').value || 'global';
-    const res = (await chrome.runtime.sendMessage({ type: 'BG_FETCH_PACK', namespace })) as {
-      ok: boolean;
-      error?: string;
-      pack?: { markdown: string };
-    };
-    if (!res.ok || !res.pack) {
-      throw new Error(res.error ?? 'The context could not be loaded.');
-    }
-    const output = el<HTMLTextAreaElement>('pack-output');
-    const preview = el<HTMLDetailsElement>('pack-preview');
-    output.value = `<context_snapshot namespace="${namespace}">\n${res.pack.markdown}\n</context_snapshot>`;
-    preview.hidden = false;
-    try {
-      await navigator.clipboard.writeText(output.value);
-      showStatus('Copied. Paste it into the chat.');
-    } catch {
-      preview.open = true;
-      output.select();
-      showStatus('The browser blocked copying. Copy the selected text instead.', true);
-    }
-  }));
+  el('fetch-pack-btn').addEventListener(
+    'click',
+    () =>
+      void runWithButton('fetch-pack-btn', 'Copying…', async () => {
+        const namespace = el<HTMLSelectElement>('project-select').value || 'global';
+        const res = (await chrome.runtime.sendMessage({ type: 'BG_FETCH_PACK', namespace })) as {
+          ok: boolean;
+          error?: string;
+          pack?: { markdown: string };
+        };
+        if (!res.ok || !res.pack) {
+          throw new Error(res.error ?? 'The context could not be loaded.');
+        }
+        const output = el<HTMLTextAreaElement>('pack-output');
+        const preview = el<HTMLDetailsElement>('pack-preview');
+        output.value = `<context_snapshot namespace="${namespace}">\n${res.pack.markdown}\n</context_snapshot>`;
+        preview.hidden = false;
+        try {
+          await navigator.clipboard.writeText(output.value);
+          showStatus('Copied. Paste it into the chat.');
+        } catch {
+          preview.open = true;
+          output.select();
+          showStatus('The browser blocked copying. Copy the selected text instead.', true);
+        }
+      }),
+  );
 });

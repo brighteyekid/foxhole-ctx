@@ -64,8 +64,7 @@ export class ChatGptAdapter implements ChatAdapter {
         node.querySelector('[data-message-author-role]')?.getAttribute('data-message-author-role') ??
         'unknown';
       const role = normalizeChatGptRole(rawRole);
-      const bodyEl =
-        node.querySelector('.markdown, .whitespace-pre-wrap, [data-message-content]') ?? node;
+      const bodyEl = node.querySelector('.markdown, .whitespace-pre-wrap, [data-message-content]') ?? node;
       const text = extractCleanText(bodyEl);
       if (!text) continue;
 
@@ -92,9 +91,7 @@ export class ChatGptAdapter implements ChatAdapter {
       const role = normalizeChatGptRole(rawRole);
       const container = roleEl.closest('[data-transcript-key]');
       const bodyEl =
-        roleEl.nextElementSibling ??
-        container?.querySelector('[data-response-body]') ??
-        roleEl.parentElement;
+        roleEl.nextElementSibling ?? container?.querySelector('[data-response-body]') ?? roleEl.parentElement;
       if (!bodyEl) continue;
 
       const text = extractCleanText(bodyEl);

@@ -92,14 +92,8 @@ describe('Brave extension DOM adapters against saved fixtures', () => {
     const html = fs.readFileSync(path.join(fixturesDir, 'broken.html'), 'utf8');
     const dom = new JSDOM(html, { url: 'https://chatgpt.com/c/broken' });
 
-    await expect(new ChatGptAdapter(dom.window.document).extractMessages()).rejects.toThrow(
-      /Selector mismatch/i,
-    );
-    await expect(new ClaudeAdapter(dom.window.document).extractMessages()).rejects.toThrow(
-      /Selector mismatch/i,
-    );
-    await expect(new GeminiAdapter(dom.window.document).extractMessages()).rejects.toThrow(
-      /Selector mismatch/i,
-    );
+    await expect(new ChatGptAdapter(dom.window.document).extractMessages()).rejects.toThrow(/Selector mismatch/i);
+    await expect(new ClaudeAdapter(dom.window.document).extractMessages()).rejects.toThrow(/Selector mismatch/i);
+    await expect(new GeminiAdapter(dom.window.document).extractMessages()).rejects.toThrow(/Selector mismatch/i);
   });
 });

@@ -16,9 +16,7 @@ export interface FoxholeConfig {
 
 /** Resolves runtime directories, DB path, and loopback daemon coordinates from env or defaults. */
 export function resolveFoxholeConfig(env: NodeJS.ProcessEnv = process.env): FoxholeConfig {
-  const homeDir = env.FOXHOLE_CTX_HOME
-    ? path.resolve(env.FOXHOLE_CTX_HOME)
-    : path.join(os.homedir(), '.foxhole-ctx');
+  const homeDir = env.FOXHOLE_CTX_HOME ? path.resolve(env.FOXHOLE_CTX_HOME) : path.join(os.homedir(), '.foxhole-ctx');
 
   const defaultDbPath = path.join(homeDir, 'context.db');
   const explicitDb = env.FOXHOLE_CTX_DB ? path.resolve(env.FOXHOLE_CTX_DB) : null;

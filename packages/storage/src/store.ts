@@ -175,9 +175,9 @@ export class FoxholeStore {
     const journalRow = this.db.pragma('journal_mode', { simple: true }) as string;
     const fkRow = this.db.pragma('foreign_keys', { simple: true }) as number;
     const integrityRow = this.db.pragma('integrity_check', { simple: true }) as string;
-    const versionRow = this.db
-      .prepare('SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations')
-      .get() as { v: number };
+    const versionRow = this.db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations').get() as {
+      v: number;
+    };
 
     const counts = {
       projects: this.countTable('projects'),
@@ -296,7 +296,9 @@ export class FoxholeStore {
   /** Lists all projects ordered by recent updates. */
   public listProjects(): ProjectRecord[] {
     return this.db
-      .prepare('SELECT id, name, namespace, root_path, created_at, updated_at FROM projects ORDER BY updated_at DESC, name ASC')
+      .prepare(
+        'SELECT id, name, namespace, root_path, created_at, updated_at FROM projects ORDER BY updated_at DESC, name ASC',
+      )
       .all() as ProjectRecord[];
   }
 
@@ -321,14 +323,7 @@ export class FoxholeStore {
          ON CONFLICT(namespace) DO UPDATE SET root_path = excluded.root_path, updated_at = excluded.updated_at
          WHERE excluded.root_path IS NOT NULL AND excluded.root_path IS NOT projects.root_path`,
       )
-      .run(
-        `proj_${randomUUID().slice(0, 12)}`,
-        redactSecrets(input.name).redacted,
-        namespace,
-        safeRoot,
-        now,
-        now,
-      );
+      .run(`proj_${randomUUID().slice(0, 12)}`, redactSecrets(input.name).redacted, namespace, safeRoot, now, now);
 
     return this.getProjectByNamespace(namespace)!;
   }
@@ -400,14 +395,7 @@ export class FoxholeStore {
                  content_hash = ?
              WHERE id = ?`,
           )
-          .run(
-            input.title || null,
-            input.url ?? null,
-            input.ended_at ?? null,
-            now,
-            sessionHash,
-            sessionId,
-          );
+          .run(input.title || null, input.url ?? null, input.ended_at ?? null, now, sessionHash, sessionId);
         status = 'deduplicated';
       } else {
         sessionId = `ses_${randomUUID().slice(0, 12)}`;
@@ -437,9 +425,10 @@ export class FoxholeStore {
 
       const existingMsgHashes = new Set(
         (
-          this.db
-            .prepare('SELECT sequence, content_hash FROM messages WHERE session_id = ?')
-            .all(sessionId) as Array<{ sequence: number; content_hash: string }>
+          this.db.prepare('SELECT sequence, content_hash FROM messages WHERE session_id = ?').all(sessionId) as Array<{
+            sequence: number;
+            content_hash: string;
+          }>
         ).map((r) => `${r.sequence}:${r.content_hash}`),
       );
 
@@ -547,14 +536,16 @@ export class FoxholeStore {
   }
 
   /** Lists captured sessions optionally filtered by namespace or source_app. */
-  public listSessions(filters?: { namespace?: string; source_app?: SourceApp; limit?: number }): Array<
-    SessionRecord & { namespace: string; message_count: number }
-  > {
+  public listSessions(filters?: {
+    namespace?: string;
+    source_app?: SourceApp;
+    limit?: number;
+  }): Array<SessionRecord & { namespace: string; message_count: number }> {
     const conditions: string[] = [];
     const params: unknown[] = [];
 
     if (filters?.namespace) {
-      conditions.push('COALESCE(p.namespace, \'global\') = ?');
+      conditions.push("COALESCE(p.namespace, 'global') = ?");
       params.push(filters.namespace);
     }
     if (filters?.source_app) {
@@ -625,9 +616,8 @@ export class FoxholeStore {
     const normalizedKey = computeNormalizedKey(cleanContent, input.normalized_key);
     const sourceApp = input.provenance?.source_app ?? input.source_app ?? inferSourceApp(input.source);
 
-    const existing = this.db
-      .prepare('SELECT * FROM memories WHERE content_hash = ?')
-      .get(contentHash) as RawMemoryRow | undefined;
+    const existing = this.db.prepare('SELECT * FROM memories WHERE content_hash = ?').get(contentHash) as
+      RawMemoryRow | undefined;
 
     if (existing) {
       if (existing.pinned === 1 && !trusted) {
@@ -782,15 +772,11 @@ export class FoxholeStore {
   }
 
   /** Applies feedback (confirm, reject, supersede, archive) with strict pin protection and audit trail. */
-  public applyFeedback(
-    input: MemoryFeedbackInput,
-    options: { trustedUserAction?: boolean } = {},
-  ): MemoryRecord {
+  public applyFeedback(input: MemoryFeedbackInput, options: { trustedUserAction?: boolean } = {}): MemoryRecord {
     const trusted = Boolean(options.trustedUserAction);
     return this.write(() => {
-      const existing = this.db
-        .prepare('SELECT * FROM memories WHERE id = ?')
-        .get(input.memory_id) as RawMemoryRow | undefined;
+      const existing = this.db.prepare('SELECT * FROM memories WHERE id = ?').get(input.memory_id) as
+        RawMemoryRow | undefined;
 
       if (!existing) {
         throw new FoxholeError('NOT_FOUND', `Memory not found: ${input.memory_id}`, 404);
@@ -805,7 +791,11 @@ export class FoxholeStore {
       }
 
       if (input.action === 'confirm' && !trusted && !['active', 'disputed'].includes(existing.status)) {
-        throw new FoxholeError('CONFLICT', `Memory ${existing.id} is ${existing.status}; only the user can bring it back.`, 409);
+        throw new FoxholeError(
+          'CONFLICT',
+          `Memory ${existing.id} is ${existing.status}; only the user can bring it back.`,
+          409,
+        );
       }
       if (input.action === 'supersede' && input.superseded_by === existing.id) {
         throw new FoxholeError('VALIDATION_ERROR', 'A memory cannot supersede itself.', 400);
@@ -825,9 +815,8 @@ export class FoxholeStore {
         if (!input.superseded_by) {
           throw new FoxholeError('VALIDATION_ERROR', 'superseded_by is required for supersede action.', 400);
         }
-        const replacement = this.db
-          .prepare('SELECT id FROM memories WHERE id = ?')
-          .get(input.superseded_by) as { id: string } | undefined;
+        const replacement = this.db.prepare('SELECT id FROM memories WHERE id = ?').get(input.superseded_by) as
+          { id: string } | undefined;
         if (!replacement) {
           throw new FoxholeError('NOT_FOUND', `Replacement memory not found: ${input.superseded_by}`, 404);
         }
@@ -860,7 +849,9 @@ export class FoxholeStore {
 
       const now = Date.now();
       this.db
-        .prepare('UPDATE memories SET pinned = ?, status = CASE WHEN ? = 1 AND status = \'archived\' THEN \'active\' ELSE status END, updated_at = ? WHERE id = ?')
+        .prepare(
+          "UPDATE memories SET pinned = ?, status = CASE WHEN ? = 1 AND status = 'archived' THEN 'active' ELSE status END, updated_at = ? WHERE id = ?",
+        )
         .run(pinned ? 1 : 0, pinned ? 1 : 0, now, memoryId);
 
       this.recordAudit(pinned ? 'pin' : 'unpin', 'memory', memoryId, actor, {
@@ -872,7 +863,11 @@ export class FoxholeStore {
   }
 
   /** Resolves a disputed memory in favor of a winning memory while preserving history. */
-  public resolveConflict(disputedMemoryId: string, winningMemoryId: string, actor = 'cli'): {
+  public resolveConflict(
+    disputedMemoryId: string,
+    winningMemoryId: string,
+    actor = 'cli',
+  ): {
     disputed: MemoryRecord;
     winner: MemoryRecord;
   } {
@@ -880,8 +875,10 @@ export class FoxholeStore {
       throw new FoxholeError('VALIDATION_ERROR', 'Disputed and winning memories must be different.', 400);
     }
     return this.write(() => {
-      const disputed = this.db.prepare('SELECT * FROM memories WHERE id = ?').get(disputedMemoryId) as RawMemoryRow | undefined;
-      const winner = this.db.prepare('SELECT * FROM memories WHERE id = ?').get(winningMemoryId) as RawMemoryRow | undefined;
+      const disputed = this.db.prepare('SELECT * FROM memories WHERE id = ?').get(disputedMemoryId) as
+        RawMemoryRow | undefined;
+      const winner = this.db.prepare('SELECT * FROM memories WHERE id = ?').get(winningMemoryId) as
+        RawMemoryRow | undefined;
       if (!disputed || !winner) {
         throw new FoxholeError('NOT_FOUND', 'Both disputed and winning memories must exist.', 404);
       }
@@ -890,9 +887,7 @@ export class FoxholeStore {
       this.db
         .prepare("UPDATE memories SET status = 'superseded', supersedes_id = ?, updated_at = ? WHERE id = ?")
         .run(winner.id, now, disputed.id);
-      this.db
-        .prepare("UPDATE memories SET status = 'active', updated_at = ? WHERE id = ?")
-        .run(now, winner.id);
+      this.db.prepare("UPDATE memories SET status = 'active', updated_at = ? WHERE id = ?").run(now, winner.id);
 
       this.recordAudit('resolve_conflict', 'memory', disputed.id, actor, {
         winner_id: winner.id,
@@ -1045,7 +1040,12 @@ export class FoxholeStore {
   }
 
   /** Creates a structured historical handoff keyed by agent/session and indexes it as a handoff memory. */
-  public createHandoff(rawInput: HandoffInput): { id: string; memory_id: string; timestamp: number; deduplicated: boolean } {
+  public createHandoff(rawInput: HandoffInput): {
+    id: string;
+    memory_id: string;
+    timestamp: number;
+    deduplicated: boolean;
+  } {
     return this.write(() => {
       const project = this.ensureProject({ name: rawInput.namespace, namespace: rawInput.namespace });
       const input = this.clean(project.namespace, rawInput);
@@ -1054,10 +1054,14 @@ export class FoxholeStore {
           .prepare('SELECT id, created_at FROM handoffs WHERE idempotency_key = ?')
           .get(input.idempotency_key) as { id: string; created_at: number } | undefined;
         if (existing) {
-          const source = this.db
-            .prepare('SELECT memory_id FROM memory_sources WHERE event_id = ?')
-            .get(existing.id) as { memory_id: string } | undefined;
-          return { id: existing.id, memory_id: source?.memory_id ?? existing.id, timestamp: existing.created_at, deduplicated: true };
+          const source = this.db.prepare('SELECT memory_id FROM memory_sources WHERE event_id = ?').get(existing.id) as
+            { memory_id: string } | undefined;
+          return {
+            id: existing.id,
+            memory_id: source?.memory_id ?? existing.id,
+            timestamp: existing.created_at,
+            deduplicated: true,
+          };
         }
       }
 
@@ -1088,10 +1092,7 @@ export class FoxholeStore {
           now,
         );
 
-      const formattedParts = [
-        `[${input.source}] ${input.summary}`,
-        `Next: ${input.next_steps.join(' | ')}`,
-      ];
+      const formattedParts = [`[${input.source}] ${input.summary}`, `Next: ${input.next_steps.join(' | ')}`];
       if (cleanOpenFiles.length > 0) {
         formattedParts.push(`Files: ${cleanOpenFiles.join(', ')}`);
       }
@@ -1174,9 +1175,7 @@ export class FoxholeStore {
       params.push(input.kind);
     }
     if (input.source_app) {
-      clauses.push(
-        'EXISTS (SELECT 1 FROM memory_sources ms WHERE ms.memory_id = m.id AND ms.source_app = ?)',
-      );
+      clauses.push('EXISTS (SELECT 1 FROM memory_sources ms WHERE ms.memory_id = m.id AND ms.source_app = ?)');
       params.push(input.source_app);
     }
 
@@ -1274,9 +1273,7 @@ export class FoxholeStore {
 
   /** Gets or falls back to global retention and redaction settings for a namespace. */
   public getRetentionSettings(namespace = 'global'): RetentionSettingsRecord {
-    const row = this.db
-      .prepare('SELECT * FROM retention_settings WHERE namespace = ?')
-      .get(namespace) as
+    const row = this.db.prepare('SELECT * FROM retention_settings WHERE namespace = ?').get(namespace) as
       | {
           namespace: string;
           raw_session_retention_days: number | null;
@@ -1417,13 +1414,7 @@ export class FoxholeStore {
       .all(clampLimit(limit, 50, 200)) as AuditLogRecord[];
   }
 
-  private recordAudit(
-    action: string,
-    targetType: string,
-    targetId: string,
-    actor: string,
-    details: unknown,
-  ): void {
+  private recordAudit(action: string, targetType: string, targetId: string, actor: string, details: unknown): void {
     this.db
       .prepare(
         `INSERT INTO audit_logs (id, action, target_type, target_id, actor, details_json, created_at)
@@ -1450,9 +1441,8 @@ export class FoxholeStore {
     externalOrInternalId: string,
     now: number,
   ): string {
-    const byId = this.db
-      .prepare('SELECT id FROM sessions WHERE id = ?')
-      .get(externalOrInternalId) as { id: string } | undefined;
+    const byId = this.db.prepare('SELECT id FROM sessions WHERE id = ?').get(externalOrInternalId) as
+      { id: string } | undefined;
     if (byId) {
       return byId.id;
     }

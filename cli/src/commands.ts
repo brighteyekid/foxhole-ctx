@@ -89,12 +89,7 @@ async function readStdinText(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function callDaemonOrNull<T>(
-  config: FoxholeConfig,
-  method: string,
-  route: string,
-  body?: unknown,
-): Promise<T | null> {
+function callDaemonOrNull<T>(config: FoxholeConfig, method: string, route: string, body?: unknown): Promise<T | null> {
   return new FoxholeBackendClient(config).requestDaemon<T>(method, route, body);
 }
 
@@ -159,7 +154,9 @@ export async function handleDaemonCommand(sub: string | undefined, config: Foxho
       return;
     }
     const status = await callDaemonOrNull<Record<string, unknown>>(config, 'GET', '/v1/status');
-    process.stdout.write(`${JSON.stringify({ reachable: true, url: `http://${config.host}:${config.port}`, ...status }, null, 2)}\n`);
+    process.stdout.write(
+      `${JSON.stringify({ reachable: true, url: `http://${config.host}:${config.port}`, ...status }, null, 2)}\n`,
+    );
     return;
   }
 
@@ -213,11 +210,9 @@ export async function handleProjectCommand(
   config: FoxholeConfig,
 ): Promise<void> {
   if (sub === 'list') {
-    const viaDaemon = await callDaemonOrNull<{ projects: Array<{ id: string; namespace: string; name: string; root_path: string | null }> }>(
-      config,
-      'GET',
-      '/v1/projects',
-    );
+    const viaDaemon = await callDaemonOrNull<{
+      projects: Array<{ id: string; namespace: string; name: string; root_path: string | null }>;
+    }>(config, 'GET', '/v1/projects');
     let projects = viaDaemon?.projects;
     if (!projects) {
       const store = new FoxholeStore(config.dbPath);
@@ -334,7 +329,10 @@ export async function handleMemoryCommand(
     }
     const store = new FoxholeStore(config.dbPath);
     try {
-      const updated = store.applyFeedback({ memory_id: memId, action: 'archive', actor: 'cli' }, { trustedUserAction: true });
+      const updated = store.applyFeedback(
+        { memory_id: memId, action: 'archive', actor: 'cli' },
+        { trustedUserAction: true },
+      );
       process.stdout.write(`${JSON.stringify(updated, null, 2)}\n`);
     } finally {
       store.close();
@@ -345,7 +343,10 @@ export async function handleMemoryCommand(
   if (sub === 'resolve') {
     const winnerId = getFlag(parsed, 'superseded-by');
     if (!winnerId) {
-      throw new FoxholeError('VALIDATION_ERROR', 'Usage: ctx memory resolve <memory-id> --superseded-by <new-memory-id>');
+      throw new FoxholeError(
+        'VALIDATION_ERROR',
+        'Usage: ctx memory resolve <memory-id> --superseded-by <new-memory-id>',
+      );
     }
     const viaDaemon = await callDaemonOrNull<unknown>(
       config,
@@ -380,7 +381,10 @@ export async function handleCaptureCommand(
     const sourceRaw = getFlag(parsed, 'source') ?? 'import';
     const ns = NamespaceSchema.parse(getFlag(parsed, 'namespace') ?? 'global');
     if (!fileArg) {
-      throw new FoxholeError('VALIDATION_ERROR', 'Usage: ctx capture import <file> --source <chatgpt|claude|gemini|opencode|agy>');
+      throw new FoxholeError(
+        'VALIDATION_ERROR',
+        'Usage: ctx capture import <file> --source <chatgpt|claude|gemini|opencode|agy>',
+      );
     }
     const safeFile = validateSafeFilePath(fileArg);
     const raw = fs.readFileSync(safeFile, 'utf8');
@@ -392,7 +396,11 @@ export async function handleCaptureCommand(
       source_session_id?: string;
       title?: string;
       capture_method: 'import';
-      messages: Array<{ sequence: number; role: 'user' | 'assistant' | 'system' | 'tool' | 'unknown'; content: string }>;
+      messages: Array<{
+        sequence: number;
+        role: 'user' | 'assistant' | 'system' | 'tool' | 'unknown';
+        content: string;
+      }>;
       extract_memories: boolean;
     };
 
@@ -477,7 +485,10 @@ export async function handleCaptureCommand(
       `- Title: ${toSingleLine(data.session.title ?? '(untitled)')}`,
       `- Captured: ${new Date(data.session.captured_at).toISOString()}`,
       '',
-      ...data.messages.map((m) => `### [${m.sequence}] ${m.role}\n\n${m.content.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')}\n`),
+      ...data.messages.map(
+        (m) =>
+          `### [${m.sequence}] ${m.role}\n\n${m.content.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')}\n`,
+      ),
     ];
     process.stdout.write(`${lines.join('\n')}\n`);
     return;
@@ -496,10 +507,18 @@ export async function handleDirectWriteAndIngest(
     const kind = MemoryKindSchema.parse(parsed.positional[2]);
     const content = parsed.positional[3];
     if (!content) {
-      throw new FoxholeError('VALIDATION_ERROR', 'Usage: ctx write <namespace> <kind> "<content>" [--tags a,b] [--source cli] [--pin]');
+      throw new FoxholeError(
+        'VALIDATION_ERROR',
+        'Usage: ctx write <namespace> <kind> "<content>" [--tags a,b] [--source cli] [--pin]',
+      );
     }
     const tagsRaw = getFlag(parsed, 'tags');
-    const tags = tagsRaw ? tagsRaw.split(',').map((t) => t.trim()).filter(Boolean) : [];
+    const tags = tagsRaw
+      ? tagsRaw
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean)
+      : [];
     const source = getFlag(parsed, 'source') ?? 'cli';
     const pin = hasBoolFlag(parsed, 'pin');
 
@@ -605,14 +624,16 @@ export async function handleDirectWriteAndIngest(
 
     const backend = new FoxholeBackendClient(config);
     try {
-      const res = await backend.createHandoff(HandoffInputSchema.parse({
-        namespace: ns,
-        summary,
-        next_steps: nextSteps.length > 0 ? nextSteps : ['Review handoff context'],
-        open_files: openFiles,
-        blockers,
-        source,
-      }));
+      const res = await backend.createHandoff(
+        HandoffInputSchema.parse({
+          namespace: ns,
+          summary,
+          next_steps: nextSteps.length > 0 ? nextSteps : ['Review handoff context'],
+          open_files: openFiles,
+          blockers,
+          source,
+        }),
+      );
       process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
     } finally {
       backend.close();
@@ -639,16 +660,11 @@ export async function handleDirectWriteAndIngest(
   if (command === 'brief' || command === 'pack') {
     const ns = NamespaceSchema.parse(parsed.positional[1] ?? 'global');
     const query = getFlag(parsed, 'query');
-    const maxChars = Number.parseInt(
-      getFlag(parsed, 'max-chars') ?? (command === 'brief' ? '6000' : '8000'),
-      10,
-    );
+    const maxChars = Number.parseInt(getFlag(parsed, 'max-chars') ?? (command === 'brief' ? '6000' : '8000'), 10);
     const backend = new FoxholeBackendClient(config);
     try {
       const pack =
-        command === 'brief'
-          ? await backend.getBrief(ns, maxChars)
-          : await backend.getContextPack(ns, query, maxChars);
+        command === 'brief' ? await backend.getBrief(ns, maxChars) : await backend.getContextPack(ns, query, maxChars);
 
       if (command === 'pack' && !hasBoolFlag(parsed, 'raw')) {
         process.stdout.write(`<context_snapshot namespace="${ns}">\n${pack.markdown}\n</context_snapshot>\n`);
@@ -664,7 +680,10 @@ export async function handleDirectWriteAndIngest(
   if (command === 'search') {
     const query = parsed.positional[1];
     if (!query) {
-      throw new FoxholeError('VALIDATION_ERROR', 'Usage: ctx search "<query>" [--namespace <ns>] [--kind <kind>] [--limit 5]');
+      throw new FoxholeError(
+        'VALIDATION_ERROR',
+        'Usage: ctx search "<query>" [--namespace <ns>] [--kind <kind>] [--limit 5]',
+      );
     }
     const ns = getFlag(parsed, 'namespace');
     const kind = getFlag(parsed, 'kind');
