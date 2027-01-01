@@ -7,6 +7,6 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/chrome": "^0.0.317"
+    "@types/chrome": "^0.3.10"
   }
 }
