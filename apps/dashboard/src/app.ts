@@ -38,8 +38,10 @@ interface HandoffItem {
   created_at: number;
 }
 
-let apiToken = '';
+const TOKEN_KEY = 'foxhole-dashboard-token';
+let apiToken = sessionStorage.getItem(TOKEN_KEY) ?? '';
 let selectedNamespace = '';
+let latestSearch = 0;
 
 function qs<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -53,23 +55,51 @@ function showBanner(msg: string): void {
   banner.classList.remove('hidden');
 }
 
+function setSignedIn(signedIn: boolean): void {
+  qs<HTMLElement>('signin-panel').classList.toggle('hidden', signedIn);
+  qs<HTMLElement>('app-content').classList.toggle('hidden', !signedIn);
+  qs<HTMLElement>('controls').classList.toggle('hidden', !signedIn);
+}
+
+/** Runs a UI action and shows any failure in the banner instead of losing it as an unhandled rejection. */
+function run(action: () => Promise<void>): void {
+  action().catch((err: unknown) => {
+    showBanner(err instanceof TypeError ? 'The Foxhole daemon is not reachable.' : err instanceof Error ? err.message : 'Request failed.');
+  });
+}
+
 async function api<T>(route: string, init: RequestInit = {}): Promise<T> {
-  if (!apiToken) {
-    const tokRes = await fetch('/v1/dashboard/token');
-    const tokData = (await tokRes.json()) as { token: string };
-    apiToken = tokData.token;
-  }
   const headers = new Headers(init.headers ?? {});
-  headers.set('Authorization', `Bearer ${apiToken}`);
+  if (apiToken) {
+    headers.set('Authorization', `Bearer ${apiToken}`);
+  }
   if (init.body !== undefined) {
     headers.set('Content-Type', 'application/json');
   }
   const res = await fetch(route, { ...init, headers });
   const data = (await res.json()) as T & { error?: { message?: string } };
+  if (res.status === 401 && apiToken) {
+    apiToken = '';
+    sessionStorage.removeItem(TOKEN_KEY);
+    setSignedIn(false);
+    throw new Error('Your dashboard session has ended. Run "ctx dashboard" to sign in again.');
+  }
   if (!res.ok) {
     throw new Error(data.error?.message ?? `HTTP ${res.status}`);
   }
   return data;
+}
+
+async function signIn(code: string): Promise<void> {
+  const session = await api<{ token: string }>('/v1/dashboard/session', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  });
+  apiToken = session.token;
+  sessionStorage.setItem(TOKEN_KEY, apiToken);
+  setSignedIn(true);
+  qs<HTMLDivElement>('banner').classList.add('hidden');
+  await refreshAll();
 }
 
 function createEl<K extends keyof HTMLElementTagNameMap>(
@@ -122,7 +152,7 @@ async function refreshAll(): Promise<void> {
 
 function renderNamespaceFilter(projects: ProjectItem[]): void {
   const select = qs<HTMLSelectElement>('ns-filter');
-  select.innerHTML = '';
+  select.replaceChildren();
   const allOpt = createEl('option', undefined, 'All namespaces');
   allOpt.value = '';
   select.appendChild(allOpt);
@@ -136,7 +166,7 @@ function renderNamespaceFilter(projects: ProjectItem[]): void {
 
 function renderProjects(projects: ProjectItem[]): void {
   const root = qs<HTMLDivElement>('projects-list');
-  root.innerHTML = '';
+  root.replaceChildren();
   for (const p of projects) {
     const item = createEl('div', 'item');
     item.appendChild(createEl('strong', undefined, p.namespace));
@@ -147,7 +177,7 @@ function renderProjects(projects: ProjectItem[]): void {
 
 function renderTasksAndHandoffs(memories: MemoryItem[], handoffs: HandoffItem[]): void {
   const root = qs<HTMLDivElement>('tasks-handoffs-list');
-  root.innerHTML = '';
+  root.replaceChildren();
   const tasks = memories.filter((m) => m.kind === 'task' && m.status === 'active').slice(0, 6);
   for (const t of tasks) {
     const card = createEl('div', 'item');
@@ -171,7 +201,7 @@ function renderTasksAndHandoffs(memories: MemoryItem[], handoffs: HandoffItem[])
 
 function renderMemories(memories: MemoryItem[]): void {
   const root = qs<HTMLDivElement>('memories-list');
-  root.innerHTML = '';
+  root.replaceChildren();
   for (const m of memories) {
     const card = createEl('div', 'item');
     const meta = createEl('div', 'item-meta');
@@ -193,35 +223,35 @@ function renderMemories(memories: MemoryItem[]): void {
 
     const actions = createEl('div', 'actions');
     const pinBtn = createEl('button', undefined, m.pinned ? 'Unpin' : 'Pin');
-    pinBtn.addEventListener('click', async () => {
+    pinBtn.addEventListener('click', () => run(async () => {
       await api(`/v1/memories/${encodeURIComponent(m.id)}/pin`, {
         method: 'POST',
         body: JSON.stringify({ pinned: !m.pinned, actor: 'dashboard' }),
       });
       await refreshAll();
-    });
+    }));
     actions.appendChild(pinBtn);
 
     if (m.machine_generated || m.status === 'disputed') {
       const confirmBtn = createEl('button', undefined, 'Confirm');
-      confirmBtn.addEventListener('click', async () => {
+      confirmBtn.addEventListener('click', () => run(async () => {
         await api(`/v1/memories/${encodeURIComponent(m.id)}/feedback`, {
           method: 'POST',
           body: JSON.stringify({ action: 'confirm', actor: 'dashboard' }),
         });
         await refreshAll();
-      });
+      }));
       actions.appendChild(confirmBtn);
     }
 
     const archiveBtn = createEl('button', undefined, 'Archive');
-    archiveBtn.addEventListener('click', async () => {
+    archiveBtn.addEventListener('click', () => run(async () => {
       await api(`/v1/memories/${encodeURIComponent(m.id)}/feedback`, {
         method: 'POST',
         body: JSON.stringify({ action: 'archive', actor: 'dashboard' }),
       });
       await refreshAll();
-    });
+    }));
     actions.appendChild(archiveBtn);
 
     card.appendChild(actions);
@@ -234,7 +264,7 @@ function renderMemories(memories: MemoryItem[]): void {
 
 function renderConflicts(disputed: MemoryItem[]): void {
   const root = qs<HTMLDivElement>('conflicts-list');
-  root.innerHTML = '';
+  root.replaceChildren();
   if (disputed.length === 0) {
     root.appendChild(createEl('p', 'muted', 'No disputed memories right now.'));
     return;
@@ -251,13 +281,13 @@ function renderConflicts(disputed: MemoryItem[]): void {
     const actions = createEl('div', 'actions');
     if (peer) {
       const keepThis = createEl('button', 'primary', `Accept This (Supersede ${peer.id})`);
-      keepThis.addEventListener('click', async () => {
+      keepThis.addEventListener('click', () => run(async () => {
         await api(`/v1/memories/${encodeURIComponent(peer.id)}/resolve`, {
           method: 'POST',
           body: JSON.stringify({ winner_id: m.id, actor: 'dashboard' }),
         });
         await refreshAll();
-      });
+      }));
       actions.appendChild(keepThis);
     }
     card.appendChild(actions);
@@ -267,7 +297,7 @@ function renderConflicts(disputed: MemoryItem[]): void {
 
 function renderSessions(sessions: SessionItem[]): void {
   const root = qs<HTMLDivElement>('sessions-list');
-  root.innerHTML = '';
+  root.replaceChildren();
   for (const s of sessions) {
     const card = createEl('div', 'item');
     card.appendChild(
@@ -279,7 +309,7 @@ function renderSessions(sessions: SessionItem[]): void {
     );
     card.appendChild(createEl('div', undefined, s.title ?? s.id));
     const viewBtn = createEl('button', 'mt-sm', 'Inspect Transcript');
-    viewBtn.addEventListener('click', () => void loadTranscript(s.id));
+    viewBtn.addEventListener('click', () => run(() => loadTranscript(s.id)));
     card.appendChild(viewBtn);
     root.appendChild(card);
   }
@@ -291,7 +321,7 @@ async function loadTranscript(sessionId: string): Promise<void> {
     messages: Array<{ sequence: number; role: string; content: string }>;
   }>(`/v1/sessions/${encodeURIComponent(sessionId)}`);
   const view = qs<HTMLDivElement>('transcript-view');
-  view.innerHTML = '';
+  view.replaceChildren();
   for (const m of data.messages) {
     const box = createEl('div', 'item');
     box.appendChild(createEl('div', 'item-meta', `#${m.sequence} · ${m.role}`));
@@ -315,20 +345,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   qs<HTMLSelectElement>('ns-filter').addEventListener('change', (ev) => {
     selectedNamespace = (ev.target as HTMLSelectElement).value;
-    void refreshAll();
+    run(refreshAll);
   });
 
-  qs<HTMLButtonElement>('refresh-btn').addEventListener('click', () => void refreshAll());
+  qs<HTMLButtonElement>('refresh-btn').addEventListener('click', () => run(refreshAll));
 
-  qs<HTMLButtonElement>('gen-pair-btn').addEventListener('click', async () => {
+  qs<HTMLButtonElement>('gen-pair-btn').addEventListener('click', () => run(async () => {
     const res = await api<{ code: string; expires_at: number }>('/v1/pair/code', {
       method: 'POST',
       body: JSON.stringify({}),
     });
     showBanner(`Brave Pairing Code: ${res.code} (expires ${new Date(res.expires_at).toLocaleTimeString()})`);
-  });
+  }));
 
-  qs<HTMLInputElement>('mem-search-input').addEventListener('input', async (ev) => {
+  qs<HTMLInputElement>('mem-search-input').addEventListener('input', (ev) => run(async () => {
+    const request = ++latestSearch;
     const q = (ev.target as HTMLInputElement).value.trim();
     if (!q) {
       await refreshAll();
@@ -345,6 +376,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }),
       },
     );
+    // A slower response to an older query must not replace newer results.
+    if (request !== latestSearch) return;
     renderMemories(
       res.memories.map((h) => ({
         id: h.id,
@@ -360,33 +393,47 @@ document.addEventListener('DOMContentLoaded', () => {
         updated_at: h.updated_at,
       })),
     );
-  });
+  }));
 
-  qs<HTMLFormElement>('retention-form').addEventListener('submit', async (ev) => {
+  qs<HTMLFormElement>('retention-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
-    const rawVal = qs<HTMLInputElement>('ret-raw-days').value.trim();
-    const memVal = qs<HTMLInputElement>('ret-mem-days').value.trim();
-    const redact = qs<HTMLInputElement>('ret-redact').checked;
-    await api('/v1/retention', {
-      method: 'PUT',
-      body: JSON.stringify({
-        namespace: selectedNamespace || 'global',
-        raw_session_retention_days: rawVal ? Number.parseInt(rawVal, 10) : null,
-        curated_memory_retention_days: memVal ? Number.parseInt(memVal, 10) : null,
-        auto_redact_secrets: redact,
-      }),
+    run(async () => {
+      const rawVal = qs<HTMLInputElement>('ret-raw-days').value.trim();
+      const memVal = qs<HTMLInputElement>('ret-mem-days').value.trim();
+      const redact = qs<HTMLInputElement>('ret-redact').checked;
+      await api('/v1/retention', {
+        method: 'PUT',
+        body: JSON.stringify({
+          namespace: selectedNamespace || 'global',
+          raw_session_retention_days: rawVal ? Number.parseInt(rawVal, 10) : null,
+          curated_memory_retention_days: memVal ? Number.parseInt(memVal, 10) : null,
+          auto_redact_secrets: redact,
+        }),
+      });
+      showBanner('Retention settings saved.');
     });
-    showBanner('Retention settings saved.');
   });
 
-  qs<HTMLButtonElement>('prune-btn').addEventListener('click', async () => {
+  qs<HTMLButtonElement>('prune-btn').addEventListener('click', () => run(async () => {
     const res = await api<{ pruned_sessions: number; pruned_memories: number }>('/v1/retention/prune', {
       method: 'POST',
       body: JSON.stringify({ namespace: selectedNamespace || undefined }),
     });
     showBanner(`Pruned ${res.pruned_sessions} expired session(s) and archived ${res.pruned_memories} memory(ies).`);
     await refreshAll();
+  }));
+
+  qs<HTMLFormElement>('signin-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    run(() => signIn(qs<HTMLInputElement>('signin-code').value.trim()));
   });
 
-  void refreshAll();
+  const linkCode = new URLSearchParams(location.hash.slice(1)).get('code');
+  if (linkCode) {
+    history.replaceState(null, '', location.pathname);
+    run(() => signIn(linkCode));
+  } else if (apiToken) {
+    setSignedIn(true);
+    run(refreshAll);
+  }
 });

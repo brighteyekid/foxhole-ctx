@@ -13,8 +13,8 @@ export function registerAdapterRuntime(adapter: ChatAdapter): void {
   }
   window.__foxholeContentRegistered = true;
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!message || typeof message !== 'object') {
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (sender.id !== chrome.runtime.id || !message || typeof message !== 'object') {
       return false;
     }
 

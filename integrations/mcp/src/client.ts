@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import {
+  FoxholeError,
   resolveFoxholeConfig,
   type AgentEventInputSchema,
   type ContextPackResult,
   type FoxholeConfig,
+  type FoxholeErrorCode,
   type HandoffInputSchema,
   type MemoryFeedbackSchema,
   type MemoryRecord,
@@ -66,7 +68,16 @@ export class FoxholeBackendClient {
     }
   }
 
-  private async requestDaemon<T>(method: string, route: string, body?: unknown): Promise<T | null> {
+  /**
+   * Calls the daemon, or returns null when the caller should use SQLite directly. A write that reached the
+   * daemon but got no answer is an error, because repeating it directly could store it twice.
+   */
+  public async requestDaemon<T>(
+    method: string,
+    route: string,
+    body?: unknown,
+    readOnly = method === 'GET',
+  ): Promise<T | null> {
     if (this.config.isExplicitDbOverride) {
       return null;
     }
@@ -75,8 +86,8 @@ export class FoxholeBackendClient {
       return null;
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
+    let status: number;
+    let text: string;
     try {
       const res = await fetch(`${this.getDaemonBaseUrl()}${route}`, {
         method,
@@ -85,29 +96,34 @@ export class FoxholeBackendClient {
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
-        signal: controller.signal,
+        redirect: 'error',
+        signal: AbortSignal.timeout(readOnly ? 1500 : 10_000),
       });
-
-      if (!res.ok) {
-        const text = await res.text();
-        let parsedMsg = `Daemon HTTP ${res.status}`;
-        try {
-          const json = JSON.parse(text) as { error?: { message?: string } };
-          if (json.error?.message) parsedMsg = json.error.message;
-        } catch {
-          // ignore parse error
-        }
-        throw new Error(parsedMsg);
-      }
-      return (await res.json()) as T;
+      status = res.status;
+      text = await res.text();
     } catch (err) {
-      if (err instanceof Error && (err.name === 'AbortError' || /fetch failed|ECONNREFUSED/i.test(err.message))) {
+      const refused = (err as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED';
+      if (readOnly || refused) {
         return null;
       }
-      throw err;
-    } finally {
-      clearTimeout(timer);
+      throw new FoxholeError(
+        'INTERNAL_ERROR',
+        'The daemon did not confirm this write. Check whether it was saved before you retry.',
+        504,
+      );
     }
+
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new FoxholeError('INTERNAL_ERROR', `Daemon returned an unreadable response (HTTP ${status}).`, 502);
+    }
+    if (status < 200 || status >= 300) {
+      const error = (json as { error?: { code?: FoxholeErrorCode; message?: string } }).error;
+      throw new FoxholeError(error?.code ?? 'INTERNAL_ERROR', error?.message ?? `Daemon HTTP ${status}`, status);
+    }
+    return json as T;
   }
 
   public async getBrief(namespace: string, maxChars = 6000): Promise<ContextPackResult> {
@@ -141,6 +157,7 @@ export class FoxholeBackendClient {
       'POST',
       '/v1/context/search',
       input,
+      true,
     );
     if (viaDaemon) {
       return viaDaemon;

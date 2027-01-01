@@ -7,11 +7,14 @@ import {
   computeMessageContentHash,
   computeNormalizedKey,
   computeSessionContentHash,
+  ensurePrivateDir,
   extractCandidateFromAgentEvent,
   extractCandidatesFromMessages,
   normalizeNamespace,
   redactSecrets,
   redactUnknown,
+  sha256Hex,
+  toBoundedJson,
   truncateText,
   validateSafeFilePath,
   FoxholeError,
@@ -40,7 +43,7 @@ import {
 } from '@foxhole-ctx/core';
 import type { z } from 'zod';
 import { sanitizeFtsQuery } from './fts.js';
-import { runMigrations } from './schema.js';
+import { LATEST_SCHEMA_VERSION, readSchemaVersion, runMigrations } from './schema.js';
 
 type ProjectCreateInput = z.infer<typeof ProjectCreateSchema>;
 type SessionImportInput = z.infer<typeof SessionImportSchema>;
@@ -113,6 +116,7 @@ export interface IntegrityReport {
   schema_version: number;
   integrity_check: string;
   fts_synced: boolean;
+  fts_errors: string[];
   counts: {
     projects: number;
     sessions: number;
@@ -124,16 +128,40 @@ export interface IntegrityReport {
   };
 }
 
+const FTS_TABLES = ['messages_fts', 'memories_fts', 'agent_events_fts', 'handoffs_fts'] as const;
+const SIDECAR_SUFFIXES = ['', '-wal', '-shm'] as const;
+
 /** Single-database storage engine owning SQLite WAL, FTS5, provenance, conflicts, and backups. */
 export class FoxholeStore {
   public readonly dbPath: string;
-  private db: Database.Database;
+  private readonly db: Database.Database;
 
   constructor(dbPath: string) {
     this.dbPath = path.resolve(dbPath);
-    fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
+    fs.mkdirSync(path.dirname(this.dbPath), { recursive: true, mode: 0o700 });
+    // SQLite gives -wal and -shm the mode of the main file, so that mode is fixed before opening it.
+    fs.closeSync(fs.openSync(this.dbPath, 'a', 0o600));
+    for (const suffix of SIDECAR_SUFFIXES) {
+      const file = `${this.dbPath}${suffix}`;
+      if (fs.existsSync(file) && (fs.statSync(file).mode & 0o077) !== 0) {
+        fs.chmodSync(file, 0o600);
+      }
+    }
     this.db = new Database(this.dbPath);
     runMigrations(this.db, this.dbPath);
+  }
+
+  /**
+   * Takes the write lock up front. A deferred transaction that reads before it writes fails with
+   * SQLITE_BUSY_SNAPSHOT, which busy_timeout does not retry, when another process commits in between.
+   */
+  private write<T>(fn: () => T): T {
+    return this.db.transaction(fn).immediate();
+  }
+
+  /** Redacts a whole input so that no field, including ids, tags, and file names, can carry a secret to disk. */
+  private clean<T>(namespace: string, input: T): T {
+    return this.shouldRedactNamespace(namespace) ? redactUnknown(input) : input;
   }
 
   /** Closes the SQLite database connection cleanly. */
@@ -162,11 +190,8 @@ export class FoxholeStore {
       handoffs: this.countTable('handoffs'),
     };
 
-    const ftsSynced =
-      counts.messages === this.countTable('messages_fts') &&
-      counts.memories === this.countTable('memories_fts') &&
-      counts.agent_events === this.countTable('agent_events_fts') &&
-      counts.handoffs === this.countTable('handoffs_fts');
+    const ftsErrors = findFtsErrors(this.db);
+    const ftsSynced = ftsErrors.length === 0;
 
     return {
       ok: integrityRow === 'ok' && journalRow.toLowerCase() === 'wal' && fkRow === 1 && ftsSynced,
@@ -175,6 +200,7 @@ export class FoxholeStore {
       schema_version: versionRow.v,
       integrity_check: integrityRow,
       fts_synced: ftsSynced,
+      fts_errors: ftsErrors,
       counts,
     };
   }
@@ -188,10 +214,6 @@ export class FoxholeStore {
       'memory_sources',
       'agent_events',
       'handoffs',
-      'messages_fts',
-      'memories_fts',
-      'agent_events_fts',
-      'handoffs_fts',
     ]);
     if (!allowed.has(table)) {
       throw new FoxholeError('VALIDATION_ERROR', `Disallowed table count lookup: ${table}`);
@@ -200,64 +222,76 @@ export class FoxholeStore {
     return row.c;
   }
 
-  /** Creates a consistent online SQLite backup using better-sqlite3's backup API. */
+  /** Creates a consistent online SQLite backup, never overwriting a file or following a symlink. */
   public async backup(destPath?: string): Promise<string> {
-    const defaultDir = path.join(path.dirname(this.dbPath), 'backups');
-    fs.mkdirSync(defaultDir, { recursive: true });
     const target = destPath
       ? validateSafeFilePath(destPath)
-      : path.join(defaultDir, `context-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+      : path.join(this.backupDir(), `context-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
 
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    await this.db.backup(target);
+    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    try {
+      fs.closeSync(fs.openSync(target, 'wx', 0o600));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+        throw new FoxholeError('CONFLICT', `Backup destination already exists: ${target}`, 409);
+      }
+      throw err;
+    }
+    try {
+      await this.db.backup(target);
+    } catch (err) {
+      fs.rmSync(target, { force: true });
+      throw err;
+    }
     this.recordAudit('backup', 'database', target, 'cli', { destination: target });
     return target;
   }
 
-  /** Validates a backup SQLite archive and atomically replaces the active database. */
-  public restore(backupPath: string): void {
-    const safeBackup = validateSafeFilePath(backupPath);
-    if (!fs.existsSync(safeBackup)) {
-      throw new FoxholeError('NOT_FOUND', `Backup file not found: ${safeBackup}`, 404);
+  /**
+   * Validates a private copy of the backup, then replaces the live content in one SQLite transaction.
+   * Other processes keep their connections, and a failure at any point leaves the database unchanged.
+   */
+  public async restore(backupPath: string): Promise<void> {
+    const source = validateSafeFilePath(backupPath);
+    const stat = fs.lstatSync(source, { throwIfNoEntry: false });
+    if (!stat) {
+      throw new FoxholeError('NOT_FOUND', `Backup file not found: ${source}`, 404);
+    }
+    if (!stat.isFile()) {
+      throw new FoxholeError('VALIDATION_ERROR', 'Backup must be a regular file, not a symlink or directory.', 400);
+    }
+    if (fs.realpathSync(source) === fs.realpathSync(this.dbPath)) {
+      throw new FoxholeError('VALIDATION_ERROR', 'Cannot restore the live database onto itself.', 400);
+    }
+    if ((fs.statSync(`${source}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0) {
+      throw new FoxholeError(
+        'VALIDATION_ERROR',
+        'Backup has an unmerged -wal file, so it is a raw copy of a live database. Use a file made by "ctx backup".',
+        400,
+      );
     }
 
-    const probe = new Database(safeBackup, { readonly: true });
+    const staging = `${this.dbPath}.restore-${randomUUID()}`;
+    let staged: Database.Database | undefined;
     try {
-      const check = probe.pragma('integrity_check', { simple: true }) as string;
-      if (check !== 'ok') {
-        throw new FoxholeError('VALIDATION_ERROR', `Backup failed integrity check: ${check}`, 400);
-      }
-      const hasMemories = probe
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='memories'")
-        .get();
-      if (!hasMemories) {
-        throw new FoxholeError('VALIDATION_ERROR', 'Backup file is missing Foxhole schema tables.', 400);
-      }
+      fs.copyFileSync(source, staging, fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(staging, 0o600);
+      staged = openValidatedBackup(staging);
+      await this.backup(path.join(this.backupDir(), `pre-restore-${Date.now()}-${randomUUID().slice(0, 8)}.db`));
+      await staged.backup(this.dbPath);
     } finally {
-      probe.close();
-    }
-
-    const preRestoreBackup = path.join(
-      path.dirname(this.dbPath),
-      'backups',
-      `pre-restore-${Date.now()}.db`,
-    );
-    fs.mkdirSync(path.dirname(preRestoreBackup), { recursive: true });
-    if (fs.existsSync(this.dbPath)) {
-      fs.copyFileSync(this.dbPath, preRestoreBackup);
-    }
-
-    this.db.close();
-    for (const suffix of ['', '-wal', '-shm']) {
-      const sidecar = `${this.dbPath}${suffix}`;
-      if (suffix && fs.existsSync(sidecar)) {
-        fs.unlinkSync(sidecar);
+      staged?.close();
+      for (const suffix of SIDECAR_SUFFIXES) {
+        fs.rmSync(`${staging}${suffix}`, { force: true });
       }
     }
-    fs.copyFileSync(safeBackup, this.dbPath);
-    this.db = new Database(this.dbPath);
-    runMigrations(this.db, this.dbPath);
-    this.recordAudit('restore', 'database', this.dbPath, 'cli', { source: safeBackup });
+    this.recordAudit('restore', 'database', this.dbPath, 'cli', { source });
+  }
+
+  private backupDir(): string {
+    const dir = path.join(path.dirname(this.dbPath), 'backups');
+    ensurePrivateDir(dir);
+    return dir;
   }
 
   /** Lists all projects ordered by recent updates. */
@@ -278,37 +312,26 @@ export class FoxholeStore {
   /** Creates or returns an existing project by namespace or root_path. */
   public ensureProject(input: ProjectCreateInput): ProjectRecord {
     const namespace = input.namespace ?? normalizeNamespace(input.name);
-    const existing = this.getProjectByNamespace(namespace);
-    const now = Date.now();
     const safeRoot = input.root_path ? validateSafeFilePath(input.root_path) : null;
-
-    if (existing) {
-      if (safeRoot && existing.root_path !== safeRoot) {
-        this.db
-          .prepare('UPDATE projects SET root_path = ?, updated_at = ? WHERE id = ?')
-          .run(safeRoot, now, existing.id);
-        return { ...existing, root_path: safeRoot, updated_at: now };
-      }
-      return existing;
-    }
-
-    const record: ProjectRecord = {
-      id: `proj_${randomUUID().slice(0, 12)}`,
-      name: input.name,
-      namespace,
-      root_path: safeRoot,
-      created_at: now,
-      updated_at: now,
-    };
+    const now = Date.now();
 
     this.db
       .prepare(
         `INSERT INTO projects (id, name, namespace, root_path, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(namespace) DO UPDATE SET root_path = excluded.root_path, updated_at = excluded.updated_at
+         WHERE excluded.root_path IS NOT NULL AND excluded.root_path IS NOT projects.root_path`,
       )
-      .run(record.id, record.name, record.namespace, record.root_path, record.created_at, record.updated_at);
+      .run(
+        `proj_${randomUUID().slice(0, 12)}`,
+        redactSecrets(input.name).redacted,
+        namespace,
+        safeRoot,
+        now,
+        now,
+      );
 
-    return record;
+    return this.getProjectByNamespace(namespace)!;
   }
 
   /** Resolves or creates a project namespace from a local filesystem directory path. */
@@ -324,23 +347,28 @@ export class FoxholeStore {
     }
 
     const base = path.basename(resolved) || 'workspace';
-    const namespace = normalizeNamespace(base);
-    return this.ensureProject({ name: base, namespace, root_path: resolved });
+    let namespace = normalizeNamespace(base);
+    const sameName = all.find((p) => p.namespace === namespace);
+    // Two live directories that share a name must not share one context. A missing root means the project moved.
+    if (sameName?.root_path && fs.existsSync(sameName.root_path)) {
+      namespace = `${namespace.slice(0, 119)}-${sha256Hex(resolved).slice(0, 8)}`;
+    }
+    return this.ensureProject({ name: base.slice(0, 120), namespace, root_path: resolved });
   }
 
   /** Transactionally imports or incrementally updates a session, messages, and candidate memories. */
-  public importSession(input: SessionImportInput, actor = 'system'): SessionImportResult {
-    const tx = this.db.transaction((): SessionImportResult => {
-      const project = this.ensureProject({ name: input.namespace, namespace: input.namespace });
+  public importSession(rawInput: SessionImportInput, actor = 'system'): SessionImportResult {
+    return this.write((): SessionImportResult => {
+      const project = this.ensureProject({ name: rawInput.namespace, namespace: rawInput.namespace });
+      const input = this.clean(project.namespace, rawInput);
       const now = Date.now();
-      const shouldRedact = this.shouldRedactNamespace(project.namespace);
 
       const sanitizedMessages = input.messages.map((m) => ({
         sequence: m.sequence,
         role: m.role,
-        content: shouldRedact ? redactSecrets(m.content).redacted : m.content,
+        content: m.content,
         created_at: m.created_at ?? now,
-        metadata_json: JSON.stringify(redactUnknown(m.metadata ?? {})),
+        metadata_json: toBoundedJson(m.metadata),
         content_hash: computeMessageContentHash(m.role, m.content),
       }));
 
@@ -374,7 +402,7 @@ export class FoxholeStore {
              WHERE id = ?`,
           )
           .run(
-            input.title ? redactSecrets(input.title).redacted : null,
+            input.title || null,
             input.url ?? null,
             input.ended_at ?? null,
             now,
@@ -384,7 +412,6 @@ export class FoxholeStore {
         status = 'deduplicated';
       } else {
         sessionId = `ses_${randomUUID().slice(0, 12)}`;
-        const safeMeta = JSON.stringify(redactUnknown(input.metadata ?? {}));
         this.db
           .prepare(
             `INSERT INTO sessions (
@@ -397,14 +424,14 @@ export class FoxholeStore {
             project.id,
             input.source_app,
             input.source_session_id ?? null,
-            input.title ? redactSecrets(input.title).redacted : null,
+            input.title || null,
             input.url ?? null,
             input.capture_method,
             input.started_at ?? now,
             input.ended_at ?? null,
             now,
             sessionHash,
-            safeMeta,
+            toBoundedJson(input.metadata),
           );
         status = 'created';
       }
@@ -490,8 +517,6 @@ export class FoxholeStore {
         extracted_memory_ids: extractedIds,
       };
     });
-
-    return tx();
   }
 
   /** Appends incremental messages to an existing session idempotently. */
@@ -539,7 +564,7 @@ export class FoxholeStore {
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const limit = Math.min(Math.max(filters?.limit ?? 30, 1), 200);
+    const limit = clampLimit(filters?.limit, 30, 200);
     params.push(limit);
 
     return this.db
@@ -582,11 +607,10 @@ export class FoxholeStore {
 
   /** Writes a curated memory with deduplication, pin protection, conflict detection, and provenance. */
   public writeMemory(input: MemoryWriteInput, options: MemoryWriteOptions = {}): MemoryWriteResult {
-    const tx = this.db.transaction(() => this.writeMemoryInternal(input, options));
-    return tx();
+    return this.write(() => this.writeMemoryInternal(input, options));
   }
 
-  private writeMemoryInternal(input: MemoryWriteInput, options: MemoryWriteOptions): MemoryWriteResult {
+  private writeMemoryInternal(rawInput: MemoryWriteInput, options: MemoryWriteOptions): MemoryWriteResult {
     const trusted = Boolean(options.trustedUserAction);
     const wantPin = trusted && Boolean(options.pin);
 
@@ -594,10 +618,10 @@ export class FoxholeStore {
       throw new FoxholeError('PINNED_PROTECTED', 'Only trusted local CLI or dashboard actions may pin memories.', 403);
     }
 
-    const project = this.ensureProject({ name: input.namespace, namespace: input.namespace });
+    const project = this.ensureProject({ name: rawInput.namespace, namespace: rawInput.namespace });
+    const input = this.clean(project.namespace, rawInput);
     const now = Date.now();
-    const shouldRedact = this.shouldRedactNamespace(project.namespace);
-    const cleanContent = shouldRedact ? redactSecrets(input.content).redacted.trim() : input.content.trim();
+    const cleanContent = input.content.trim();
     const contentHash = computeMemoryContentHash(project.namespace, input.kind, cleanContent);
     const normalizedKey = computeNormalizedKey(cleanContent, input.normalized_key);
     const sourceApp = input.provenance?.source_app ?? input.source_app ?? inferSourceApp(input.source);
@@ -657,7 +681,7 @@ export class FoxholeStore {
     const status: MemoryStatus = hasConflicts ? 'disputed' : 'active';
     const memoryId = `mem_${randomUUID().slice(0, 12)}`;
     const metadataObj = {
-      ...redactUnknown(input.metadata ?? {}),
+      ...(input.metadata ?? {}),
       ...(hasConflicts ? { conflicting_memory_ids: conflictingRows.map((c) => c.id) } : {}),
     };
 
@@ -685,7 +709,7 @@ export class FoxholeStore {
         options.machineGenerated ? 1 : 0,
         now,
         now,
-        JSON.stringify(metadataObj),
+        toBoundedJson(metadataObj),
       );
 
     if (hasConflicts) {
@@ -764,7 +788,7 @@ export class FoxholeStore {
     options: { trustedUserAction?: boolean } = {},
   ): MemoryRecord {
     const trusted = Boolean(options.trustedUserAction);
-    const tx = this.db.transaction(() => {
+    return this.write(() => {
       const existing = this.db
         .prepare('SELECT * FROM memories WHERE id = ?')
         .get(input.memory_id) as RawMemoryRow | undefined;
@@ -779,6 +803,13 @@ export class FoxholeStore {
           `Pinned memory ${existing.id} cannot be rejected, superseded, or archived by an agent.`,
           403,
         );
+      }
+
+      if (input.action === 'confirm' && !trusted && !['active', 'disputed'].includes(existing.status)) {
+        throw new FoxholeError('CONFLICT', `Memory ${existing.id} is ${existing.status}; only the user can bring it back.`, 409);
+      }
+      if (input.action === 'supersede' && input.superseded_by === existing.id) {
+        throw new FoxholeError('VALIDATION_ERROR', 'A memory cannot supersede itself.', 400);
       }
 
       const now = Date.now();
@@ -818,27 +849,27 @@ export class FoxholeStore {
 
       return this.getMemoryById(existing.id)!;
     });
-
-    return tx();
   }
 
   /** Trusted user-only pin or unpin operation with audit logging. */
   public setMemoryPinned(memoryId: string, pinned: boolean, actor = 'cli'): MemoryRecord {
-    const existing = this.db.prepare('SELECT * FROM memories WHERE id = ?').get(memoryId) as RawMemoryRow | undefined;
-    if (!existing) {
-      throw new FoxholeError('NOT_FOUND', `Memory not found: ${memoryId}`, 404);
-    }
+    return this.write(() => {
+      const existing = this.db.prepare('SELECT * FROM memories WHERE id = ?').get(memoryId) as RawMemoryRow | undefined;
+      if (!existing) {
+        throw new FoxholeError('NOT_FOUND', `Memory not found: ${memoryId}`, 404);
+      }
 
-    const now = Date.now();
-    this.db
-      .prepare('UPDATE memories SET pinned = ?, status = CASE WHEN ? = 1 AND status = \'archived\' THEN \'active\' ELSE status END, updated_at = ? WHERE id = ?')
-      .run(pinned ? 1 : 0, pinned ? 1 : 0, now, memoryId);
+      const now = Date.now();
+      this.db
+        .prepare('UPDATE memories SET pinned = ?, status = CASE WHEN ? = 1 AND status = \'archived\' THEN \'active\' ELSE status END, updated_at = ? WHERE id = ?')
+        .run(pinned ? 1 : 0, pinned ? 1 : 0, now, memoryId);
 
-    this.recordAudit(pinned ? 'pin' : 'unpin', 'memory', memoryId, actor, {
-      namespace: existing.namespace,
+      this.recordAudit(pinned ? 'pin' : 'unpin', 'memory', memoryId, actor, {
+        namespace: existing.namespace,
+      });
+
+      return this.getMemoryById(memoryId)!;
     });
-
-    return this.getMemoryById(memoryId)!;
   }
 
   /** Resolves a disputed memory in favor of a winning memory while preserving history. */
@@ -846,7 +877,10 @@ export class FoxholeStore {
     disputed: MemoryRecord;
     winner: MemoryRecord;
   } {
-    const tx = this.db.transaction(() => {
+    if (disputedMemoryId === winningMemoryId) {
+      throw new FoxholeError('VALIDATION_ERROR', 'Disputed and winning memories must be different.', 400);
+    }
+    return this.write(() => {
       const disputed = this.db.prepare('SELECT * FROM memories WHERE id = ?').get(disputedMemoryId) as RawMemoryRow | undefined;
       const winner = this.db.prepare('SELECT * FROM memories WHERE id = ?').get(winningMemoryId) as RawMemoryRow | undefined;
       if (!disputed || !winner) {
@@ -871,8 +905,6 @@ export class FoxholeStore {
         winner: this.getMemoryById(winner.id)!,
       };
     });
-
-    return tx();
   }
 
   /** Fetches a single memory with its provenance records. */
@@ -915,7 +947,7 @@ export class FoxholeStore {
     }
 
     const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    const limit = Math.min(Math.max(filters?.limit ?? 50, 1), 500);
+    const limit = clampLimit(filters?.limit, 50, 500);
     params.push(limit);
 
     const rows = this.db
@@ -926,8 +958,10 @@ export class FoxholeStore {
   }
 
   /** Records a bounded, redacted, idempotent agent lifecycle event. */
-  public recordEvent(input: AgentEventInput): { id: string; deduplicated: boolean; memory_id: string | null } {
-    const tx = this.db.transaction(() => {
+  public recordEvent(rawInput: AgentEventInput): { id: string; deduplicated: boolean; memory_id: string | null } {
+    return this.write(() => {
+      const project = this.ensureProject({ name: rawInput.namespace, namespace: rawInput.namespace });
+      const input = this.clean(project.namespace, rawInput);
       if (input.idempotency_key) {
         const existing = this.db
           .prepare('SELECT id FROM agent_events WHERE idempotency_key = ?')
@@ -937,17 +971,12 @@ export class FoxholeStore {
         }
       }
 
-      const project = this.ensureProject({ name: input.namespace, namespace: input.namespace });
       const now = Date.now();
       const resolvedSessionId = input.session_id
         ? this.ensureAgentSession(project.id, inferSourceApp(input.agent), input.session_id, now)
         : null;
-      const shouldRedact = this.shouldRedactNamespace(project.namespace);
-      const cleanSummary = truncateText(
-        shouldRedact ? redactSecrets(input.summary).redacted : input.summary,
-        2000,
-      );
-      const safePayload = JSON.stringify(redactUnknown(input.payload ?? {})).slice(0, 8000);
+      const cleanSummary = truncateText(input.summary, 2000);
+      const safePayload = toBoundedJson(input.payload);
       const eventId = `evt_${randomUUID().slice(0, 12)}`;
 
       this.db
@@ -994,13 +1023,11 @@ export class FoxholeStore {
 
       return { id: eventId, deduplicated: false, memory_id: memoryId };
     });
-
-    return tx();
   }
 
   /** Lists recent agent events for a namespace. */
   public listEvents(namespace?: string, limit = 25): AgentEventRecord[] {
-    const safeLimit = Math.min(Math.max(limit, 1), 200);
+    const safeLimit = clampLimit(limit, 25, 200);
     if (namespace) {
       return this.db
         .prepare(
@@ -1019,27 +1046,27 @@ export class FoxholeStore {
   }
 
   /** Creates a structured historical handoff keyed by agent/session and indexes it as a handoff memory. */
-  public createHandoff(input: HandoffInput): { id: string; memory_id: string; timestamp: number; deduplicated: boolean } {
-    const tx = this.db.transaction(() => {
+  public createHandoff(rawInput: HandoffInput): { id: string; memory_id: string; timestamp: number; deduplicated: boolean } {
+    return this.write(() => {
+      const project = this.ensureProject({ name: rawInput.namespace, namespace: rawInput.namespace });
+      const input = this.clean(project.namespace, rawInput);
       if (input.idempotency_key) {
         const existing = this.db
           .prepare('SELECT id, created_at FROM handoffs WHERE idempotency_key = ?')
           .get(input.idempotency_key) as { id: string; created_at: number } | undefined;
         if (existing) {
-          return { id: existing.id, memory_id: existing.id, timestamp: existing.created_at, deduplicated: true };
+          const source = this.db
+            .prepare('SELECT memory_id FROM memory_sources WHERE event_id = ?')
+            .get(existing.id) as { memory_id: string } | undefined;
+          return { id: existing.id, memory_id: source?.memory_id ?? existing.id, timestamp: existing.created_at, deduplicated: true };
         }
       }
 
-      const project = this.ensureProject({ name: input.namespace, namespace: input.namespace });
       const now = Date.now();
       const resolvedSessionId = input.session_id
         ? this.ensureAgentSession(project.id, inferSourceApp(input.source), input.session_id, now)
         : null;
-      const shouldRedact = this.shouldRedactNamespace(project.namespace);
-      const cleanSummary = shouldRedact ? redactSecrets(input.summary).redacted : input.summary;
-      const cleanSteps = input.next_steps.map((s) => (shouldRedact ? redactSecrets(s).redacted : s));
       const cleanOpenFiles = input.open_files.map((f) => f.replace(/\0/g, ''));
-      const cleanBlockers = input.blockers.map((b) => (shouldRedact ? redactSecrets(b).redacted : b));
       const handoffId = `hof_${randomUUID().slice(0, 12)}`;
 
       this.db
@@ -1054,23 +1081,23 @@ export class FoxholeStore {
           project.id,
           resolvedSessionId,
           input.source,
-          cleanSummary,
-          JSON.stringify(cleanSteps),
+          input.summary,
+          JSON.stringify(input.next_steps),
           JSON.stringify(cleanOpenFiles),
-          JSON.stringify(cleanBlockers),
+          JSON.stringify(input.blockers),
           input.idempotency_key ?? null,
           now,
         );
 
       const formattedParts = [
-        `[${input.source}] ${cleanSummary}`,
-        `Next: ${cleanSteps.join(' | ')}`,
+        `[${input.source}] ${input.summary}`,
+        `Next: ${input.next_steps.join(' | ')}`,
       ];
       if (cleanOpenFiles.length > 0) {
         formattedParts.push(`Files: ${cleanOpenFiles.join(', ')}`);
       }
-      if (cleanBlockers.length > 0) {
-        formattedParts.push(`Blockers: ${cleanBlockers.join(' | ')}`);
+      if (input.blockers.length > 0) {
+        formattedParts.push(`Blockers: ${input.blockers.join(' | ')}`);
       }
 
       const memRes = this.writeMemoryInternal(
@@ -1095,13 +1122,11 @@ export class FoxholeStore {
 
       return { id: handoffId, memory_id: memRes.id, timestamp: now, deduplicated: false };
     });
-
-    return tx();
   }
 
   /** Lists historical handoffs for a namespace. */
   public listHandoffs(namespace?: string, limit = 10): HandoffRecord[] {
-    const safeLimit = Math.min(Math.max(limit, 1), 100);
+    const safeLimit = clampLimit(limit, 10, 100);
     const rows = (
       namespace
         ? this.db
@@ -1156,7 +1181,7 @@ export class FoxholeStore {
       params.push(input.source_app);
     }
 
-    const limit = Math.min(Math.max(input.limit ?? 5, 1), 8);
+    const limit = clampLimit(input.limit, 5, 8);
     params.push(limit);
 
     const rows = this.db
@@ -1198,7 +1223,7 @@ export class FoxholeStore {
       clauses.push("COALESCE(p.namespace, 'global') = ?");
       params.push(namespace);
     }
-    params.push(Math.min(Math.max(limit, 1), 8));
+    params.push(clampLimit(limit, 5, 8));
 
     const whereSql = clauses.length > 0 ? `AND ${clauses.join(' AND ')}` : '';
     const rows = this.db
@@ -1336,52 +1361,61 @@ export class FoxholeStore {
 
   /** Prunes expired raw sessions and non-pinned unconfirmed memories according to independent retention limits. */
   public applyRetentionPolicy(namespace?: string): { pruned_sessions: number; pruned_memories: number } {
-    const settings = this.getRetentionSettings(namespace ?? 'global');
-    const now = Date.now();
-    let prunedSessions = 0;
-    let prunedMemories = 0;
+    const namespaces = namespace ? [namespace] : this.listProjects().map((p) => p.namespace);
 
-    const tx = this.db.transaction(() => {
-      if (settings.raw_session_retention_days && settings.raw_session_retention_days > 0) {
-        const cutoff = now - settings.raw_session_retention_days * 86_400_000;
-        const res = namespace
-          ? this.db
+    return this.write(() => {
+      let prunedSessions = 0;
+      let prunedMemories = 0;
+
+      for (const ns of namespaces) {
+        const settings = this.getRetentionSettings(ns);
+        const now = Date.now();
+
+        if (settings.raw_session_retention_days) {
+          const cutoff = now - settings.raw_session_retention_days * 86_400_000;
+          const expired = (
+            this.db
               .prepare(
-                `DELETE FROM sessions
-                 WHERE captured_at < ?
-                   AND project_id IN (SELECT id FROM projects WHERE namespace = ?)`,
+                `SELECT s.id FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+                 WHERE s.captured_at < ? AND COALESCE(p.namespace, 'global') = ?`,
               )
-              .run(cutoff, namespace)
-          : this.db.prepare('DELETE FROM sessions WHERE captured_at < ?').run(cutoff);
-        prunedSessions = res.changes;
+              .all(cutoff, ns) as Array<{ id: string }>
+          ).map((r) => r.id);
+
+          // Deleting a session nulls its ids here, which would make two sources of one memory collide on the
+          // unique key and abort the prune. Keeping the old ids in source_ref also preserves provenance.
+          const detachSources = this.db.prepare(
+            `UPDATE memory_sources
+             SET source_ref = COALESCE(source_ref, '') || ' [pruned ' || COALESCE(session_id, '') || '/' || COALESCE(message_id, '') || ']'
+             WHERE session_id = @id OR message_id IN (SELECT id FROM messages WHERE session_id = @id)`,
+          );
+          const deleteSession = this.db.prepare('DELETE FROM sessions WHERE id = ?');
+          for (const id of expired) {
+            detachSources.run({ id });
+            deleteSession.run(id);
+          }
+          prunedSessions += expired.length;
+        }
+
+        if (settings.curated_memory_retention_days) {
+          const cutoff = now - settings.curated_memory_retention_days * 86_400_000;
+          prunedMemories += this.db
+            .prepare(
+              "UPDATE memories SET status = 'archived', updated_at = ? WHERE pinned = 0 AND status != 'archived' AND updated_at < ? AND namespace = ?",
+            )
+            .run(now, cutoff, ns).changes;
+        }
       }
 
-      if (settings.curated_memory_retention_days && settings.curated_memory_retention_days > 0) {
-        const cutoff = now - settings.curated_memory_retention_days * 86_400_000;
-        const res = namespace
-          ? this.db
-              .prepare(
-                "UPDATE memories SET status = 'archived', updated_at = ? WHERE pinned = 0 AND status != 'archived' AND updated_at < ? AND namespace = ?",
-              )
-              .run(now, cutoff, namespace)
-          : this.db
-              .prepare(
-                "UPDATE memories SET status = 'archived', updated_at = ? WHERE pinned = 0 AND status != 'archived' AND updated_at < ?",
-              )
-              .run(now, cutoff);
-        prunedMemories = res.changes;
-      }
+      return { pruned_sessions: prunedSessions, pruned_memories: prunedMemories };
     });
-
-    tx();
-    return { pruned_sessions: prunedSessions, pruned_memories: prunedMemories };
   }
 
   /** Lists recent audit log records for governance inspection. */
   public listAuditLogs(limit = 50): AuditLogRecord[] {
     return this.db
       .prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?')
-      .all(Math.min(Math.max(limit, 1), 200)) as AuditLogRecord[];
+      .all(clampLimit(limit, 50, 200)) as AuditLogRecord[];
   }
 
   private recordAudit(
@@ -1400,9 +1434,9 @@ export class FoxholeStore {
         `aud_${randomUUID().slice(0, 12)}`,
         action,
         targetType,
-        targetId,
-        actor,
-        JSON.stringify(redactUnknown(details)),
+        redactSecrets(targetId).redacted,
+        redactSecrets(actor).redacted,
+        toBoundedJson(details),
         Date.now(),
       );
   }
@@ -1459,7 +1493,7 @@ export class FoxholeStore {
     return this.db
       .prepare(
         `SELECT id, memory_id, session_id, message_id, event_id, source_app, source_ref, captured_at
-         FROM memory_sources WHERE memory_id = ? ORDER BY captured_at DESC`,
+         FROM memory_sources WHERE memory_id = ? ORDER BY captured_at DESC LIMIT 20`,
       )
       .all(memoryId) as MemorySourceRecord[];
   }
@@ -1485,6 +1519,50 @@ export class FoxholeStore {
       metadata_json: row.metadata_json,
       sources: this.getSourcesForMemory(row.id),
     };
+  }
+}
+
+function clampLimit(value: number | undefined, fallback: number, max: number): number {
+  return Math.min(Math.max(Number.isFinite(value) ? Math.trunc(value!) : fallback, 1), max);
+}
+
+/** Compares each FTS5 index with its content table. COUNT(*) cannot, because it reads the content table itself. */
+function findFtsErrors(db: Database.Database): string[] {
+  const errors: string[] = [];
+  for (const table of FTS_TABLES) {
+    try {
+      db.prepare(`INSERT INTO ${table}(${table}, rank) VALUES ('integrity-check', 1)`).run();
+    } catch (err) {
+      errors.push(`${table}: ${(err as { code?: string }).code ?? 'failed'}`);
+    }
+  }
+  return errors;
+}
+
+function openValidatedBackup(file: string): Database.Database {
+  const invalid = (reason: string) => new FoxholeError('VALIDATION_ERROR', `Backup rejected: ${reason}.`, 400);
+  let db: Database.Database | undefined;
+  try {
+    db = new Database(file);
+    if (db.pragma('integrity_check', { simple: true }) !== 'ok') {
+      throw invalid('the integrity check failed');
+    }
+    const version = readSchemaVersion(db);
+    if (version === 0) {
+      throw invalid('it is not a Foxhole database');
+    }
+    if (version > LATEST_SCHEMA_VERSION) {
+      throw invalid('it was made by a newer Foxhole version');
+    }
+    runMigrations(db, file);
+    const ftsErrors = findFtsErrors(db);
+    if (ftsErrors.length > 0) {
+      throw invalid(`the search index is damaged (${ftsErrors.join(', ')})`);
+    }
+    return db;
+  } catch (err) {
+    db?.close();
+    throw err instanceof FoxholeError ? err : invalid('it is not a readable SQLite database');
   }
 }
 

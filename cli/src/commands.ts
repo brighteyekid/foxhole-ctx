@@ -4,19 +4,24 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ensurePrivateDir,
   FoxholeError,
+  HandoffInputSchema,
   MemoryKindSchema,
   MemoryStatusSchema,
+  MemoryWriteSchema,
   NamespaceSchema,
+  ProjectCreateSchema,
+  SessionImportSchema,
   SourceAppSchema,
-  resolveFoxholeConfig,
+  toSingleLine,
   truncateText,
   validateSafeFilePath,
   type FoxholeConfig,
   type MemoryRecord,
   type SourceApp,
 } from '@foxhole-ctx/core';
-import { createPairingCode, ensureLocalToken, readLocalToken } from '@foxhole-ctx/daemon';
+import { createPairingCode, ensureLocalToken, readLocalToken, type PairingPurpose } from '@foxhole-ctx/daemon';
 import { FoxholeBackendClient } from '@foxhole-ctx/mcp';
 import { buildBrief, buildContextPack } from '@foxhole-ctx/retrieval';
 import { FoxholeStore } from '@foxhole-ctx/storage';
@@ -85,51 +90,13 @@ async function readStdinText(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function callDaemonOrNull<T>(
+function callDaemonOrNull<T>(
   config: FoxholeConfig,
   method: string,
   route: string,
   body?: unknown,
 ): Promise<T | null> {
-  if (config.isExplicitDbOverride) {
-    return null;
-  }
-  const token = readLocalToken(config);
-  if (!token) {
-    return null;
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1500);
-  try {
-    const res = await fetch(`http://${config.host}:${config.port}${route}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      const txt = await res.text();
-      let msg = `Daemon returned HTTP ${res.status}`;
-      try {
-        const parsed = JSON.parse(txt) as { error?: { message?: string } };
-        if (parsed.error?.message) msg = parsed.error.message;
-      } catch {
-        // ignore JSON parse errors
-      }
-      throw new FoxholeError('INTERNAL_ERROR', msg, res.status);
-    }
-    return (await res.json()) as T;
-  } catch (err) {
-    if (err instanceof Error && (err.name === 'AbortError' || /fetch failed|ECONNREFUSED/i.test(err.message))) {
-      return null;
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
+  return new FoxholeBackendClient(config).requestDaemon<T>(method, route, body);
 }
 
 async function checkDaemonHealth(config: FoxholeConfig): Promise<boolean> {
@@ -147,17 +114,27 @@ async function checkDaemonHealth(config: FoxholeConfig): Promise<boolean> {
   }
 }
 
+async function requestPairingCode(
+  config: FoxholeConfig,
+  purpose: PairingPurpose,
+): Promise<{ code: string; expires_at: number }> {
+  const viaDaemon = await callDaemonOrNull<{ code: string; expires_at: number }>(config, 'POST', '/v1/pair/code', {
+    purpose,
+  });
+  return viaDaemon ?? createPairingCode(config, purpose);
+}
+
 export async function handleDaemonCommand(sub: string | undefined, config: FoxholeConfig): Promise<void> {
   if (sub === 'start') {
     if (await checkDaemonHealth(config)) {
       process.stdout.write(`Daemon already running at http://${config.host}:${config.port}\n`);
       return;
     }
-    fs.mkdirSync(config.homeDir, { recursive: true, mode: 0o700 });
+    ensurePrivateDir(config.homeDir);
     ensureLocalToken(config);
     const daemonMain = path.resolve(__dirname, '../../apps/daemon/dist/main.js');
     const logPath = path.join(config.homeDir, 'daemon.log');
-    const outFd = fs.openSync(logPath, 'a');
+    const outFd = fs.openSync(logPath, 'a', 0o600);
     const child = spawn(process.execPath, [daemonMain], {
       detached: true,
       stdio: ['ignore', outFd, outFd],
@@ -198,6 +175,12 @@ export async function handleDaemonCommand(sub: string | undefined, config: Foxho
       fs.unlinkSync(pidPath);
       return;
     }
+    if (!(await checkDaemonHealth(config))) {
+      // After a crash the recorded pid may belong to an unrelated process, so it is not signalled.
+      process.stdout.write(`Daemon is not answering. If pid ${pid} is a hung foxhole-ctx daemon, stop it yourself.\n`);
+      process.exitCode = 1;
+      return;
+    }
     try {
       process.kill(pid, 'SIGTERM');
       process.stdout.write(`Sent SIGTERM to daemon pid ${pid}\n`);
@@ -209,9 +192,16 @@ export async function handleDaemonCommand(sub: string | undefined, config: Foxho
   }
 
   if (sub === 'pair-code' || sub === 'pair') {
-    const viaDaemon = await callDaemonOrNull<{ code: string; expires_at: number }>(config, 'POST', '/v1/pair/code', {});
-    const res = viaDaemon ?? createPairingCode(config);
+    const res = await requestPairingCode(config, 'extension');
     process.stdout.write(`Pairing Code: ${res.code}\nExpires: ${new Date(res.expires_at).toISOString()}\n`);
+    return;
+  }
+
+  if (sub === 'dashboard') {
+    const res = await requestPairingCode(config, 'dashboard');
+    process.stdout.write(
+      `Open http://${config.host}:${config.port}/#code=${res.code}\nThe link works once and expires ${new Date(res.expires_at).toISOString()}\n`,
+    );
     return;
   }
 
@@ -249,11 +239,11 @@ export async function handleProjectCommand(
     if (!name) {
       throw new FoxholeError('VALIDATION_ERROR', 'Usage: ctx project create <name> [--namespace <ns>] [--root <path>]');
     }
-    const payload = {
+    const payload = ProjectCreateSchema.parse({
       name,
       namespace: getFlag(parsed, 'namespace'),
       root_path: getFlag(parsed, 'root'),
-    };
+    });
     const viaDaemon = await callDaemonOrNull<{ project: unknown }>(config, 'POST', '/v1/projects', payload);
     if (viaDaemon) {
       process.stdout.write(`${JSON.stringify(viaDaemon.project, null, 2)}\n`);
@@ -448,7 +438,7 @@ export async function handleCaptureCommand(
     }
     const store = new FoxholeStore(config.dbPath);
     try {
-      const result = store.importSession(payload, 'cli');
+      const result = store.importSession(SessionImportSchema.parse(payload), 'cli');
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     } finally {
       store.close();
@@ -485,10 +475,10 @@ export async function handleCaptureCommand(
       `# Session ${data.session.id}`,
       `- Namespace: ${data.session.namespace}`,
       `- Source: ${data.session.source_app}`,
-      `- Title: ${data.session.title ?? '(untitled)'}`,
+      `- Title: ${toSingleLine(data.session.title ?? '(untitled)')}`,
       `- Captured: ${new Date(data.session.captured_at).toISOString()}`,
       '',
-      ...data.messages.map((m) => `### [${m.sequence}] ${m.role}\n\n${m.content}\n`),
+      ...data.messages.map((m) => `### [${m.sequence}] ${m.role}\n\n${m.content.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')}\n`),
     ];
     process.stdout.write(`${lines.join('\n')}\n`);
     return;
@@ -517,7 +507,7 @@ export async function handleDirectWriteAndIngest(
     const store = new FoxholeStore(config.dbPath);
     try {
       const res = store.writeMemory(
-        {
+        MemoryWriteSchema.parse({
           namespace: ns,
           kind,
           content,
@@ -525,7 +515,7 @@ export async function handleDirectWriteAndIngest(
           source,
           confidence: pin ? 1.0 : 0.9,
           provenance: { source_app: 'cli', source_ref: `cli:${source}` },
-        },
+        }),
         { trustedUserAction: true, pin, machineGenerated: false },
       );
       process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
@@ -571,14 +561,14 @@ export async function handleDirectWriteAndIngest(
     const store = new FoxholeStore(config.dbPath);
     try {
       const sesRes = store.importSession(
-        {
+        SessionImportSchema.parse({
           namespace: ns,
           source_app: sourceApp,
           title: `Ingested via CLI (${source})`,
           capture_method: 'import',
           messages: [{ sequence: 0, role: 'assistant', content: stdinText }],
           extract_memories: true,
-        },
+        }),
         'cli',
       );
       const memRes = store.writeMemory(
@@ -616,14 +606,14 @@ export async function handleDirectWriteAndIngest(
 
     const backend = new FoxholeBackendClient(config);
     try {
-      const res = await backend.createHandoff({
+      const res = await backend.createHandoff(HandoffInputSchema.parse({
         namespace: ns,
         summary,
         next_steps: nextSteps.length > 0 ? nextSteps : ['Review handoff context'],
         open_files: openFiles,
         blockers,
         source,
-      });
+      }));
       process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
     } finally {
       backend.close();
@@ -720,7 +710,7 @@ export async function handleDirectWriteAndIngest(
     }
     const store = new FoxholeStore(config.dbPath);
     try {
-      store.restore(src);
+      await store.restore(src);
       process.stdout.write(`Database restored cleanly from ${src}\n`);
     } finally {
       store.close();
@@ -773,6 +763,7 @@ async function runDoctor(config: FoxholeConfig): Promise<void> {
       schema_version: integrity.schema_version,
       integrity_check: integrity.integrity_check,
       fts_synced: integrity.fts_synced,
+      fts_errors: integrity.fts_errors,
       counts: integrity.counts,
     },
     daemon: {
@@ -807,8 +798,8 @@ function printMemoriesTable(memories: MemoryRecord[]): void {
       m.kind.padEnd(13),
       m.status.padEnd(10),
       (m.pinned ? 'yes' : 'no').padEnd(4),
-      truncateText(m.created_by, 13).padEnd(14),
-      truncateText(m.content.replace(/\s+/g, ' '), 80),
+      truncateText(toSingleLine(m.created_by), 13).padEnd(14),
+      truncateText(toSingleLine(m.content), 80),
     ].join(' ');
     process.stdout.write(`${line}\n`);
   }

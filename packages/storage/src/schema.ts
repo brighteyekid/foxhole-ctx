@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import { ensurePrivateDir, writePrivateFile } from '@foxhole-ctx/core';
 import type Database from 'better-sqlite3';
 
 export interface Migration {
@@ -292,46 +292,68 @@ export const MIGRATIONS: Migration[] = [
   },
 ];
 
-/** Applies pragmas and sequential SQLite migrations, backing up before any destructive migration. */
-export function runMigrations(db: Database.Database, dbPath: string): number {
-  db.pragma('journal_mode = WAL');
-  db.pragma('synchronous = NORMAL');
-  db.pragma('foreign_keys = ON');
-  db.pragma('busy_timeout = 5000');
+export const LATEST_SCHEMA_VERSION = Math.max(...MIGRATIONS.map((m) => m.version));
 
+/** Returns the applied schema version, or 0 for a database without Foxhole tables. */
+export function readSchemaVersion(db: Database.Database): number {
   const hasMigrationsTable = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'")
-    .get() as { name: string } | undefined;
-
-  let currentVersion = 0;
-  if (hasMigrationsTable) {
-    const row = db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations').get() as { v: number };
-    currentVersion = row.v;
+    .get();
+  if (!hasMigrationsTable) {
+    return 0;
   }
+  return (db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations').get() as { v: number }).v;
+}
+
+/** Switches to WAL, retrying because SQLite ignores busy_timeout for this step when several processes open a new file. */
+function enableWal(db: Database.Database): void {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    try {
+      db.pragma('journal_mode = WAL');
+      return;
+    } catch (err) {
+      if (!(err as { code?: string }).code?.startsWith('SQLITE_BUSY') || Date.now() > deadline) {
+        throw err;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+
+/** Applies pragmas and sequential SQLite migrations, backing up before any destructive migration. */
+export function runMigrations(db: Database.Database, dbPath: string): number {
+  db.pragma('busy_timeout = 5000');
+  enableWal(db);
+  db.pragma('synchronous = NORMAL');
+  db.pragma('foreign_keys = ON');
 
   for (const migration of MIGRATIONS) {
+    const currentVersion = readSchemaVersion(db);
     if (migration.version <= currentVersion) {
       continue;
     }
 
-    if (migration.destructive && currentVersion > 0 && fs.existsSync(dbPath)) {
+    if (migration.destructive && currentVersion > 0) {
       const backupDir = path.join(path.dirname(dbPath), 'backups');
-      fs.mkdirSync(backupDir, { recursive: true });
-      const backupPath = path.join(backupDir, `pre-migration-v${migration.version}-${Date.now()}.db`);
-      fs.copyFileSync(dbPath, backupPath);
+      ensurePrivateDir(backupDir);
+      // serialize() includes uncheckpointed WAL pages and, unlike VACUUM INTO, keeps the rowids FTS5 refers to.
+      writePrivateFile(path.join(backupDir, `pre-migration-v${migration.version}-${Date.now()}.db`), db.serialize());
     }
 
-    const tx = db.transaction(() => {
+    db.transaction(() => {
+      // Another process may have migrated while this one waited for the write lock.
+      if (readSchemaVersion(db) >= migration.version) {
+        return;
+      }
       migration.up(db);
       db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
         migration.version,
         migration.name,
         Date.now(),
       );
-    });
-    tx();
-    currentVersion = migration.version;
+    }).immediate();
   }
 
-  return currentVersion;
+  return readSchemaVersion(db);
 }

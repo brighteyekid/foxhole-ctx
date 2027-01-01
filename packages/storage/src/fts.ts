@@ -4,7 +4,8 @@
  * operators never cause FTS5 syntax errors.
  */
 export function sanitizeFtsQuery(raw: string): string {
-  const trimmed = raw.trim();
+  // SQLite reads MATCH text as a C string, so a NUL would cut off the closing quote.
+  const trimmed = raw.slice(0, 500).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
   if (!trimmed) {
     return '';
   }
@@ -12,7 +13,7 @@ export function sanitizeFtsQuery(raw: string): string {
   const tokens = trimmed
     .split(/\s+/)
     .map((token) => token.trim())
-    .filter((token) => /[A-Za-z0-9]/.test(token))
+    .filter((token) => /[\p{L}\p{N}]/u.test(token))
     .slice(0, 16)
     .map((token) => {
       const escaped = token.replace(/"/g, '""');

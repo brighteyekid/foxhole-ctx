@@ -14,9 +14,9 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@foxhole-ctx/core": "workspace:*",
+    "@foxhole-ctx/core": "*",
     "better-sqlite3": "^11.9.1",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13"

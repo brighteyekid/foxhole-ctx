@@ -32,6 +32,13 @@ function showStatus(text: string, isError = false): void {
   box.className = `status ${isError ? 'error' : 'ok'}`;
 }
 
+/** Runs a popup action and shows any failure in the status box instead of losing it as an unhandled rejection. */
+function run(action: () => Promise<void>): void {
+  action().catch((err: unknown) => {
+    showStatus(err instanceof Error ? err.message : 'Something went wrong. Reopen the popup and retry.', true);
+  });
+}
+
 async function getActiveTab(): Promise<chrome.tabs.Tab | null> {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   return tabs[0] ?? null;
@@ -62,7 +69,7 @@ async function refreshPopup(): Promise<void> {
   mainPanel.classList.remove('hidden');
 
   const select = el<HTMLSelectElement>('project-select');
-  select.innerHTML = '';
+  select.replaceChildren();
   for (const p of status.projects) {
     const opt = document.createElement('option');
     opt.value = p.namespace;
@@ -109,7 +116,7 @@ async function inspectActiveTab(daemonReachable: boolean): Promise<void> {
 
   siteEl.textContent = parsedUrl.hostname;
   try {
-    let preview = (await sendMessageWithAutoInject(tab.id, parsedUrl.hostname, {
+    const preview = (await sendMessageWithAutoInject(tab.id, parsedUrl.hostname, {
       type: 'FOXHOLE_PREVIEW',
     })) as ContentPreviewResponse;
     if (!preview?.ok) {
@@ -154,9 +161,9 @@ async function sendMessageWithAutoInject(
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  void refreshPopup();
+  run(refreshPopup);
 
-  el<HTMLButtonElement>('pair-btn').addEventListener('click', async () => {
+  el<HTMLButtonElement>('pair-btn').addEventListener('click', () => run(async () => {
     const code = el<HTMLInputElement>('pair-code').value.trim();
     const res = (await chrome.runtime.sendMessage({ type: 'BG_PAIR', code })) as {
       ok: boolean;
@@ -168,24 +175,24 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     showStatus('Paired with Foxhole Daemon.');
     await refreshPopup();
-  });
+  }));
 
-  el<HTMLButtonElement>('unpair-btn').addEventListener('click', async () => {
+  el<HTMLButtonElement>('unpair-btn').addEventListener('click', () => run(async () => {
     await chrome.runtime.sendMessage({ type: 'BG_UNPAIR' });
     showStatus('Extension unpaired.');
     await refreshPopup();
-  });
+  }));
 
-  el<HTMLSelectElement>('project-select').addEventListener('change', async (ev) => {
+  el<HTMLSelectElement>('project-select').addEventListener('change', (ev) => run(async () => {
     const target = ev.target as HTMLSelectElement;
     await chrome.runtime.sendMessage({ type: 'BG_SET_NAMESPACE', namespace: target.value });
-  });
+  }));
 
   el<HTMLButtonElement>('new-proj-toggle').addEventListener('click', () => {
     el<HTMLDivElement>('new-proj-row').classList.toggle('hidden');
   });
 
-  el<HTMLButtonElement>('new-proj-create').addEventListener('click', async () => {
+  el<HTMLButtonElement>('new-proj-create').addEventListener('click', () => run(async () => {
     const name = el<HTMLInputElement>('new-proj-input').value.trim();
     const res = (await chrome.runtime.sendMessage({ type: 'BG_CREATE_PROJECT', name })) as {
       ok: boolean;
@@ -200,9 +207,9 @@ document.addEventListener('DOMContentLoaded', () => {
     el<HTMLDivElement>('new-proj-row').classList.add('hidden');
     showStatus(`Project "${res.project?.namespace}" ready.`);
     await refreshPopup();
-  });
+  }));
 
-  el<HTMLButtonElement>('capture-btn').addEventListener('click', async () => {
+  el<HTMLButtonElement>('capture-btn').addEventListener('click', () => run(async () => {
     const tab = await getActiveTab();
     if (!tab?.id || !tab.url) return;
     const extracted = (await sendMessageWithAutoInject(tab.id, new URL(tab.url).hostname, {
@@ -242,9 +249,9 @@ document.addEventListener('DOMContentLoaded', () => {
         `Captured ${captureRes.messages_added} message(s), extracted ${captureRes.extracted_count} candidate memory(ies).`,
       );
     }
-  });
+  }));
 
-  el<HTMLButtonElement>('fetch-pack-btn').addEventListener('click', async () => {
+  el<HTMLButtonElement>('fetch-pack-btn').addEventListener('click', () => run(async () => {
     const namespace = el<HTMLSelectElement>('project-select').value || 'global';
     const res = (await chrome.runtime.sendMessage({ type: 'BG_FETCH_PACK', namespace })) as {
       ok: boolean;
@@ -263,5 +270,5 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch {
       showStatus(`Loaded ${output.value.length} chars for "${namespace}" (select & copy below).`);
     }
-  });
+  }));
 });

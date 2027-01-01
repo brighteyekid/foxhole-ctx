@@ -11,7 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 /** Launches the persistent loopback Foxhole Context Daemon and handles clean shutdown signals. */
 export async function startDaemon(): Promise<void> {
   const config = resolveFoxholeConfig();
-  fs.mkdirSync(config.homeDir, { recursive: true, mode: 0o700 });
+  process.umask(0o077);
   ensureLocalToken(config);
 
   const dashboardDistDir = path.resolve(__dirname, '../../dashboard/dist');

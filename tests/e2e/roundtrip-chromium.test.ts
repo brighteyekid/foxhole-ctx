@@ -8,7 +8,9 @@ import { createOpenCodePlugin, type OpenCodePluginApi } from '../../packages/ada
 import { resolveFoxholeConfig } from '../../packages/core/dist/index.js';
 import { FoxholeStore } from '../../packages/storage/dist/index.js';
 
-const CHROMIUM_EXEC = '/home/user/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome';
+const CHROMIUM_EXEC = process.env.FOXHOLE_TEST_CHROMIUM ?? chromium.executablePath();
+// CI must not pass by skipping, so there a missing browser fails the test instead.
+const canRun = fs.existsSync(CHROMIUM_EXEC) || Boolean(process.env.CI);
 const EXT_DIST = path.resolve(import.meta.dirname, '../../apps/brave-extension/dist');
 const CHATGPT_FIXTURE = path.resolve(import.meta.dirname, '../fixtures/chatgpt.html');
 
@@ -21,7 +23,7 @@ afterAll(() => {
 });
 
 describe('Real Chromium MV3 extension + Foxhole Daemon + OpenCode round-trip E2E', () => {
-  it('captures via MV3 extension -> daemon -> SQLite -> OpenCode -> daemon -> MV3 extension pack', async () => {
+  it.skipIf(!canRun)('captures via MV3 extension -> daemon -> SQLite -> OpenCode -> daemon -> MV3 extension pack', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxhole-e2e-'));
     const userDataDir = path.join(tmpDir, 'chrome-profile');
     const workspaceDir = path.join(tmpDir, 'target-project');
@@ -47,6 +49,12 @@ describe('Real Chromium MV3 extension + Foxhole Daemon + OpenCode round-trip E2E
     const targetProject = store.resolveProjectForPath(workspaceDir);
     const { code } = createPairingCode(liveConfig);
 
+    // The shipped manifest allows port 4777 only, so the test copy gets the port of the test daemon.
+    const extDir = path.join(tmpDir, 'extension');
+    fs.cpSync(EXT_DIST, extDir, { recursive: true });
+    const manifestPath = path.join(extDir, 'manifest.json');
+    fs.writeFileSync(manifestPath, fs.readFileSync(manifestPath, 'utf8').replace('127.0.0.1:4777', `127.0.0.1:${actualPort}`));
+
     const xdgConfig = path.join(tmpDir, 'xdg-config');
     const xdgCache = path.join(tmpDir, 'xdg-cache');
     fs.mkdirSync(xdgConfig, { recursive: true });
@@ -68,8 +76,8 @@ describe('Real Chromium MV3 extension + Foxhole Daemon + OpenCode round-trip E2E
         '--disable-setuid-sandbox',
         '--disable-dev-shm-usage',
         '--disable-gpu',
-        `--disable-extensions-except=${EXT_DIST}`,
-        `--load-extension=${EXT_DIST}`,
+        `--disable-extensions-except=${extDir}`,
+        `--load-extension=${extDir}`,
       ],
     });
 
@@ -201,10 +209,24 @@ describe('Real Chromium MV3 extension + Foxhole Daemon + OpenCode round-trip E2E
       expect(packRes.ok).toBe(true);
       expect(packRes.pack?.markdown).toContain('unique-opencode-module.ts');
 
-      // Verify dashboard HTML serves cleanly
-      const dashRes = await fetch(`http://127.0.0.1:${actualPort}/`);
-      expect(dashRes.status).toBe(200);
-      expect(await dashRes.text()).toContain('FOXHOLE-CTX');
+      // The dashboard signs in through a one-time link and renders hostile content as text under its CSP
+      const payload = '<img src=x onerror="window.__xss = true"><script>window.__xss = true</script>';
+      store.writeMemory({
+        namespace: targetProject.namespace, kind: 'fact', content: payload, tags: [], source: 'test', confidence: 1,
+      });
+      const dashboardPage = await browserContext.newPage();
+      const pageErrors: string[] = [];
+      dashboardPage.on('console', (m) => void (m.type() === 'error' && pageErrors.push(m.text())));
+      const dashboardCode = createPairingCode(liveConfig, 'dashboard').code;
+      await dashboardPage.goto(`http://127.0.0.1:${actualPort}/#code=${dashboardCode}`);
+      await dashboardPage.click('[data-tab="memories"]');
+      await dashboardPage.waitForSelector('#memories-list .item');
+      expect(await dashboardPage.textContent('#memories-list')).toContain(payload);
+      expect(await dashboardPage.evaluate(() => '__xss' in window)).toBe(false);
+      expect(dashboardPage.url()).not.toContain('code=');
+      await dashboardPage.reload();
+      await dashboardPage.waitForSelector('#memories-list .item', { state: 'attached' });
+      expect(pageErrors).toEqual([]);
 
       expect(store.getIntegrityReport().ok).toBe(true);
     } finally {

@@ -3,11 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 
-const extDir = '/home/user/foxhole-ctx/apps/brave-extension/dist';
+const extDir = path.resolve(import.meta.dirname, '../apps/brave-extension/dist');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brave-ext-verify-'));
 try {
   const ctx = await chromium.launchPersistentContext(tmpDir, {
-    executablePath: '/usr/bin/brave-browser',
+    executablePath: process.env.BRAVE_PATH ?? '/usr/bin/brave-browser',
     headless: false,
     ignoreDefaultArgs: ['--disable-extensions'],
     args: [

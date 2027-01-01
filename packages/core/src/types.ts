@@ -105,7 +105,7 @@ export const CapturedMessageInputSchema = z.object({
   role: MessageRoleSchema,
   content: z.string().min(1).max(32000),
   created_at: z.number().int().nonnegative().optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const SessionImportSchema = z.object({
@@ -118,7 +118,7 @@ export const SessionImportSchema = z.object({
   started_at: z.number().int().nonnegative().optional(),
   ended_at: z.number().int().nonnegative().optional(),
   messages: z.array(CapturedMessageInputSchema).min(1).max(500),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
   extract_memories: z.boolean().default(true),
   idempotency_key: z.string().trim().min(1).max(256).optional(),
 });
@@ -148,7 +148,7 @@ export const MemoryWriteSchema = z.object({
   normalized_key: z.string().trim().min(1).max(160).optional(),
   confidence: z.number().min(0).max(1).default(0.85),
   provenance: ProvenanceInputSchema.optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const MemoryFeedbackSchema = z.object({
@@ -165,7 +165,7 @@ export const AgentEventInputSchema = z.object({
   agent: z.string().trim().min(1).max(128),
   event_type: AgentEventTypeSchema,
   summary: z.string().trim().min(1).max(2000),
-  payload: z.record(z.unknown()).default({}),
+  payload: z.record(z.string(), z.unknown()).default({}),
   idempotency_key: z.string().trim().min(1).max(256).optional(),
 });
 

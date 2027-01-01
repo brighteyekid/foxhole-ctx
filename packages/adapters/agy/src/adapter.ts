@@ -1,9 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  ensurePrivateDir,
+  normalizeNamespace,
   redactSecrets,
+  redactUnknown,
   resolveFoxholeConfig,
   truncateText,
+  writePrivateFile,
   type AgentEventType,
   type FoxholeConfig,
 } from '@foxhole-ctx/core';
@@ -83,9 +87,18 @@ export class FoxholeAgyAdapter implements AgentContextAdapter {
   }
 
   private async requestDaemon<T>(method: string, route: string, body?: unknown): Promise<T | null> {
+    return (await this.sendToDaemon<T>(method, route, body)).data;
+  }
+
+  /** `rejected` means the daemon refused the request itself, so sending it again can never succeed. */
+  private async sendToDaemon<T>(
+    method: string,
+    route: string,
+    body?: unknown,
+  ): Promise<{ data: T | null; rejected: boolean }> {
     const token = this.readLocalToken();
     if (!token) {
-      return null;
+      return { data: null, rejected: false };
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -100,20 +113,20 @@ export class FoxholeAgyAdapter implements AgentContextAdapter {
         signal: controller.signal,
       });
       if (!res.ok) {
-        return null;
+        return { data: null, rejected: res.status === 400 || res.status === 403 || res.status === 413 };
       }
-      return (await res.json()) as T;
+      return { data: (await res.json()) as T, rejected: false };
     } catch {
-      return null;
+      return { data: null, rejected: false };
     } finally {
       clearTimeout(timer);
     }
   }
 
   private async postOrQueue(route: string, body: unknown): Promise<boolean> {
-    const res = await this.requestDaemon('POST', route, body);
-    if (res !== null) {
-      return true;
+    const { data, rejected } = await this.sendToDaemon('POST', route, body);
+    if (data !== null || rejected) {
+      return data !== null;
     }
     this.enqueueRetry({ method: 'POST', route, body, queuedAt: Date.now() });
     return false;
@@ -129,10 +142,10 @@ export class FoxholeAgyAdapter implements AgentContextAdapter {
 
     for (let i = 0; i < queue.length; i++) {
       const item = queue[i]!;
-      const ok = await this.requestDaemon(item.method, item.route, item.body);
-      if (ok !== null) {
+      const { data, rejected } = await this.sendToDaemon(item.method, item.route, item.body);
+      if (data !== null) {
         flushed++;
-      } else {
+      } else if (!rejected) {
         remaining.push(...queue.slice(i));
         break;
       }
@@ -152,7 +165,7 @@ export class FoxholeAgyAdapter implements AgentContextAdapter {
     if (res?.project?.namespace) {
       return res.project.namespace;
     }
-    return path.basename(resolved).toLowerCase().replace(/[^a-z0-9._:/-]+/g, '-') || 'global';
+    return normalizeNamespace(path.basename(resolved));
   }
 
   public async onSessionStart(context: AgentSessionContext): Promise<string | null> {
@@ -237,7 +250,7 @@ export class FoxholeAgyAdapter implements AgentContextAdapter {
 
   private enqueueRetry(item: QueuedRequest): void {
     const current = this.loadQueue();
-    current.push(item);
+    current.push({ ...item, body: redactUnknown(item.body) });
     this.saveQueue(current.slice(-100));
   }
 
@@ -253,8 +266,8 @@ export class FoxholeAgyAdapter implements AgentContextAdapter {
 
   private saveQueue(queue: QueuedRequest[]): void {
     try {
-      fs.mkdirSync(path.dirname(this.queueFilePath), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(this.queueFilePath, JSON.stringify(queue, null, 2), { mode: 0o600 });
+      ensurePrivateDir(path.dirname(this.queueFilePath));
+      writePrivateFile(this.queueFilePath, JSON.stringify(queue, null, 2));
     } catch {
       // fail open
     }
@@ -272,11 +285,11 @@ export class FoxholeAgyAdapter implements AgentContextAdapter {
 
   private saveSessionMap(map: Record<string, AgySessionMemory>): void {
     try {
-      fs.mkdirSync(path.dirname(this.sessionStatePath), { recursive: true, mode: 0o700 });
+      ensurePrivateDir(path.dirname(this.sessionStatePath));
       const keys = Object.keys(map).slice(-30);
       const trimmed: Record<string, AgySessionMemory> = {};
       for (const k of keys) trimmed[k] = map[k]!;
-      fs.writeFileSync(this.sessionStatePath, JSON.stringify(trimmed, null, 2), { mode: 0o600 });
+      writePrivateFile(this.sessionStatePath, JSON.stringify(redactUnknown(trimmed), null, 2));
     } catch {
       // fail open
     }

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  normalizeNamespace,
   redactSecrets,
   resolveFoxholeConfig,
   truncateText,
@@ -150,8 +151,7 @@ export class FoxholeOpenCodeBridge {
       { root_path: resolvedDir },
     );
     const namespace =
-      remote?.project?.namespace ??
-      (path.basename(resolvedDir).toLowerCase().replace(/[^a-z0-9._:/-]+/g, '-') || 'global');
+      remote?.project?.namespace ?? normalizeNamespace(path.basename(resolvedDir));
     this.cachedNamespace = { dir: resolvedDir, namespace, fetchedAt: now };
     return namespace;
   }
@@ -346,6 +346,9 @@ export class FoxholeOpenCodeBridge {
         idempotency_key: `oc:handoff:${sessionID}:${event.type}:${changed.length}:${errors.length}`,
       });
       this.cachedPack = null;
+      if (event.type === 'session.deleted') {
+        this.sessionState.delete(sessionID);
+      }
     }
   }
 

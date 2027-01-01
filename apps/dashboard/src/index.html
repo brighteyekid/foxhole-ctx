@@ -15,15 +15,28 @@
           <p class="muted">Universal Local-First Context Layer</p>
         </div>
       </div>
-      <div class="controls">
+      <div id="controls" class="controls hidden">
         <select id="ns-filter" aria-label="Project Namespace"></select>
         <button id="gen-pair-btn" type="button">Generate Brave Pair Code</button>
         <button id="refresh-btn" type="button">Refresh</button>
       </div>
     </header>
 
-    <div id="banner" class="banner hidden"></div>
+    <div id="banner" class="banner hidden" role="status"></div>
 
+    <section id="signin-panel" class="container">
+      <form id="signin-form" class="card form-stack">
+        <h2>Sign in</h2>
+        <p class="muted">Run <code>ctx dashboard</code> in a terminal and open the link it prints, or enter its code here.</p>
+        <label>
+          One-time code
+          <input id="signin-code" type="text" autocomplete="off" required />
+        </label>
+        <button type="submit" class="primary">Sign in</button>
+      </form>
+    </section>
+
+    <div id="app-content" class="hidden">
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="overview">Overview &amp; Tasks</button>
       <button class="tab" data-tab="memories">Memories &amp; Pinned</button>
@@ -107,6 +120,7 @@
         </div>
       </section>
     </main>
+    </div>
 
     <script type="module" src="/app.js"></script>
   </body>
