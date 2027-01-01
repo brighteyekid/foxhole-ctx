@@ -133,7 +133,7 @@ async function runCli(): Promise<void> {
     return;
   }
 
-  let parsed: AgyHookCommonInput = {};
+  let parsed: AgyHookCommonInput;
   try {
     parsed = JSON.parse(raw) as AgyHookCommonInput;
   } catch {

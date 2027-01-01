@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Client } from '../../integrations/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
-import { StdioClientTransport } from '../../integrations/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildDaemonApp, ensureLocalToken } from '../../apps/daemon/dist/index.js';
 import { FoxholeAgyAdapter, processAgyHookPayload } from '../../packages/adapters/agy/dist/index.js';

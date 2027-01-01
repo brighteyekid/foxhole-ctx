@@ -1,84 +1,60 @@
-# foxhole-ctx
+<div align="center">
+  <a href="https://foxhole-ctx.vercel.app">
+    <img alt="foxhole-ctx logo" src="./assets/logo.svg" height="96">
+  </a>
+  <h1>foxhole-ctx</h1>
 
-Universal local-first AI context layer connecting **Brave Browser** (ChatGPT, Claude, Gemini), **OpenCode**, **AGY**, and any **MCP** client through one local daemon and one shared SQLite (`WAL` + `FTS5`) database.
+<a href="https://github.com/brighteyekid/foxhole-ctx/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/brighteyekid/foxhole-ctx/ci.yml?branch=main&style=for-the-badge&labelColor=000000&label=CI"></a>
+<a href="https://github.com/brighteyekid/foxhole-ctx/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/brighteyekid/foxhole-ctx?style=for-the-badge&labelColor=000000"></a>
 
-## Tested Environment Versions
+</div>
 
-- **Node.js:** `v22.23.4` (`>= 22`, ESM, TypeScript `strict: true`)
-- **pnpm:** `12.21.0`
-- **Brave Browser:** `156.1.98.63`
-- **OpenCode:** `v2.4.5`
-- **AGY CLI:** `1.5.31`
+foxhole-ctx gives all your AI tools one memory. Save a conversation from ChatGPT, Claude, or Gemini, and your coding agent knows what you decided. Everything stays in one SQLite database on your computer.
 
-## Architecture
+It works with Brave and Chrome, OpenCode, AGY, and any MCP client. [See how it works.](https://foxhole-ctx.vercel.app)
 
-- **Storage (`~/.foxhole-ctx/context.db`):** Single SQLite database in `WAL` mode (`foreign_keys = ON`, `busy_timeout = 5000`) with separate tables for `projects`, `sessions`, `messages`, `memories`, `memory_sources`, `agent_events`, `handoffs`, `audit_logs`, and `retention_settings`, backed by 4 synchronized `FTS5` virtual tables.
-- **Daemon (`http://127.0.0.1:4777`):** Loopback-only Fastify service managed by `systemd --user` (`foxhole-ctx.service`), enforcing Host validation, strict non-wildcard CORS, high-entropy bearer tokens, pairing codes, rate limits, and secret redaction. Includes the local inspection & conflict-resolution Dashboard at `http://127.0.0.1:4777/`.
-- **MCP Server (`ctx serve`):** Stdio MCP server exposing 7 bounded tools: `ctx_brief`, `ctx_search`, `ctx_write`, `ctx_handoff`, `ctx_session`, `ctx_context`, `ctx_feedback`.
-- **Brave Extension (`apps/brave-extension/dist`):** Manifest V3 extension with minimal permissions (`storage`, `activeTab`) and isolated adapters for ChatGPT, Claude, and Gemini.
-- **OpenCode Plugin (`integrations/opencode-plugin/dist/index.js`):** Native OpenCode `v2.4.5` `{ id, setup }` plugin injecting bounded context at session start/compaction and capturing tool/file/handoff events.
-- **AGY Plugin (`~/.gemini/config/plugins/foxhole-ctx`):** Native AGY `v1.5.31` plugin bundling `hooks.json` (`SessionStart`, `PostToolUse`, `Stop`), `mcp_config.json`, `rules/AGENTS.md`, and `skills/foxhole-ctx/SKILL.md`.
+## Getting started
 
-## Build & Test
+You need Linux or macOS, and Node.js 22.22.2 or a later 22 release.
 
 ```bash
-cd  /foxhole-ctx
-pnpm install
-pnpm run build
-pnpm run typecheck
-pnpm test
-```
+# 1. Build and test
+git clone https://github.com/brighteyekid/foxhole-ctx.git ~/foxhole-ctx
+cd ~/foxhole-ctx
+npm ci && npm run build && npm test
 
-## MCP Client Configuration
+# 2. Put ctx on your PATH and start the daemon
+mkdir -p ~/.local/bin && ln -sf "$PWD/cli/dist/cli.js" ~/.local/bin/ctx
+ctx daemon start
 
-```json
-{
-  "mcpServers": {
-    "foxhole-ctx": {
-      "command": "node",
-      "args": ["/home/user/foxhole-ctx/cli/dist/cli.js", "serve"]
-    }
-  }
-}
-```
-
-System prompt rule for agents:
-
-> Always call `ctx_brief` with the active project namespace at session start, and call `ctx_handoff` before ending a session.
-
-## Daemon & Persistence (`systemd --user`)
-
-```bash
-systemctl --user status foxhole-ctx.service
-systemctl --user restart foxhole-ctx.service
-ctx daemon status
+# 3. Check that everything works
 ctx doctor
 ```
 
-Dashboard URL: `http://127.0.0.1:4777/`
+Then connect your [browser](https://foxhole-ctx.vercel.app/docs/browser-extension) and your [coding agents](https://foxhole-ctx.vercel.app/docs/coding-agents).
 
-## Loading the Brave Extension
+## How it works
 
-1. Open `brave://extensions` in Brave Browser.
-2. Enable **Developer mode**.
-3. Click **Load unpacked** and select `/home/user/foxhole-ctx/apps/brave-extension/dist`.
-4. Generate a one-time pairing code via `ctx pair` (or click **Generate Brave Pair Code** in `http://127.0.0.1:4777/`).
-5. Open the Foxhole extension popup, enter the code, click **Pair**, pick a namespace, and click **Capture Conversation** on ChatGPT, Claude, or Gemini.
+- **Save:** the extension stores a conversation when you ask it to, and picks out decisions, constraints, and tasks with fixed text rules.
+- **Recall:** agents call `ctx_brief` and get pinned constraints first, then tasks, decisions, and handoffs.
+- **Decide:** when two memories contradict each other, both are marked as disputed until you choose one.
 
-## OpenCode Configuration (`~/.config/opencode/opencode.json`)
+Only you can pin a memory. Agents can't change or remove a pinned one.
 
-- MCP server registered as `foxhole-ctx` (`node /home/user/foxhole-ctx/cli/dist/cli.js serve`).
-- Native plugin registered in `"plugins": ["/home/user/foxhole-ctx/integrations/opencode-plugin/dist/index.js"]`.
+## Security
 
-## AGY Configuration (`~/.gemini/config/plugins/foxhole-ctx`)
+The daemon listens on `127.0.0.1` only and checks the host, origin, and token of every request for data. Known secret formats are removed before anything is saved. Read the [security page](https://foxhole-ctx.vercel.app/docs/security) for the limits.
 
-- Validated with `agy plugin validate --strict /home/user/foxhole-ctx/integrations/agy`.
-- Installed/linked at `/home/user/.gemini/config/plugins/foxhole-ctx`.
+Found a vulnerability? Please [report it privately](https://github.com/brighteyekid/foxhole-ctx/security/advisories/new).
 
-## Backup, Restore & Troubleshooting
+## Documentation
 
-```bash
-ctx backup                       # Online SQLite backup to ~/.foxhole-ctx/backups/
-ctx restore /path/to/backup.db   # Verifies integrity and restores safely
-ctx doctor                       # Checks DB, WAL, FTS5 sync, daemon, and integrations
-```
+Read the full documentation at [foxhole-ctx.vercel.app/docs](https://foxhole-ctx.vercel.app/docs/getting-started), or in [`docs`](./docs).
+
+## Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md).
+
+## License
+
+[MIT](./LICENSE)

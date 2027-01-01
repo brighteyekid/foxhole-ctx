@@ -1,36 +1,16 @@
 import { z } from 'zod';
 
-export const SOURCE_APPS = [
-  'chatgpt',
-  'claude',
-  'gemini',
-  'opencode',
-  'agy',
-  'cli',
-  'import',
-] as const;
+export const SOURCE_APPS = ['chatgpt', 'claude', 'gemini', 'opencode', 'agy', 'cli', 'import'] as const;
 
 export type SourceApp = (typeof SOURCE_APPS)[number];
 export const SourceAppSchema = z.enum(SOURCE_APPS);
 
-export const CAPTURE_METHODS = [
-  'extension',
-  'agent_hook',
-  'mcp',
-  'cli',
-  'import',
-] as const;
+export const CAPTURE_METHODS = ['extension', 'agent_hook', 'mcp', 'cli', 'import'] as const;
 
 export type CaptureMethod = (typeof CAPTURE_METHODS)[number];
 export const CaptureMethodSchema = z.enum(CAPTURE_METHODS);
 
-export const MESSAGE_ROLES = [
-  'user',
-  'assistant',
-  'system',
-  'tool',
-  'unknown',
-] as const;
+export const MESSAGE_ROLES = ['user', 'assistant', 'system', 'tool', 'unknown'] as const;
 
 export type MessageRole = (typeof MESSAGE_ROLES)[number];
 export const MessageRoleSchema = z.enum(MESSAGE_ROLES);
@@ -49,12 +29,7 @@ export const MEMORY_KINDS = [
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
 export const MemoryKindSchema = z.enum(MEMORY_KINDS);
 
-export const MEMORY_STATUSES = [
-  'active',
-  'superseded',
-  'archived',
-  'disputed',
-] as const;
+export const MEMORY_STATUSES = ['active', 'superseded', 'archived', 'disputed'] as const;
 
 export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
 export const MemoryStatusSchema = z.enum(MEMORY_STATUSES);
@@ -74,12 +49,7 @@ export const AGENT_EVENT_TYPES = [
 export type AgentEventType = (typeof AGENT_EVENT_TYPES)[number];
 export const AgentEventTypeSchema = z.enum(AGENT_EVENT_TYPES);
 
-export const FEEDBACK_ACTIONS = [
-  'confirm',
-  'reject',
-  'supersede',
-  'archive',
-] as const;
+export const FEEDBACK_ACTIONS = ['confirm', 'reject', 'supersede', 'archive'] as const;
 
 export type FeedbackAction = (typeof FEEDBACK_ACTIONS)[number];
 export const FeedbackActionSchema = z.enum(FEEDBACK_ACTIONS);
@@ -105,7 +75,7 @@ export const CapturedMessageInputSchema = z.object({
   role: MessageRoleSchema,
   content: z.string().min(1).max(32000),
   created_at: z.number().int().nonnegative().optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const SessionImportSchema = z.object({
@@ -118,7 +88,7 @@ export const SessionImportSchema = z.object({
   started_at: z.number().int().nonnegative().optional(),
   ended_at: z.number().int().nonnegative().optional(),
   messages: z.array(CapturedMessageInputSchema).min(1).max(500),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
   extract_memories: z.boolean().default(true),
   idempotency_key: z.string().trim().min(1).max(256).optional(),
 });
@@ -148,7 +118,7 @@ export const MemoryWriteSchema = z.object({
   normalized_key: z.string().trim().min(1).max(160).optional(),
   confidence: z.number().min(0).max(1).default(0.85),
   provenance: ProvenanceInputSchema.optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const MemoryFeedbackSchema = z.object({
@@ -165,7 +135,7 @@ export const AgentEventInputSchema = z.object({
   agent: z.string().trim().min(1).max(128),
   event_type: AgentEventTypeSchema,
   summary: z.string().trim().min(1).max(2000),
-  payload: z.record(z.unknown()).default({}),
+  payload: z.record(z.string(), z.unknown()).default({}),
   idempotency_key: z.string().trim().min(1).max(256).optional(),
 });
 

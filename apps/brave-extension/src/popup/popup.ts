@@ -26,10 +26,40 @@ function el<T extends HTMLElement>(id: string): T {
   return node as T;
 }
 
+const SITES: Record<string, { name: string; script: string }> = {
+  'chatgpt.com': { name: 'ChatGPT', script: 'content-chatgpt.js' },
+  'chat.openai.com': { name: 'ChatGPT', script: 'content-chatgpt.js' },
+  'claude.ai': { name: 'Claude', script: 'content-claude.js' },
+  'gemini.google.com': { name: 'Gemini', script: 'content-gemini.js' },
+};
+
+const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
+
 function showStatus(text: string, isError = false): void {
-  const box = el<HTMLDivElement>('status-box');
+  const box = el<HTMLParagraphElement>('status-box');
   box.textContent = text;
-  box.className = `status ${isError ? 'error' : 'ok'}`;
+  box.classList.toggle('error', isError);
+  box.hidden = false;
+}
+
+/** Runs a popup action and shows any failure in the status box instead of losing it as an unhandled rejection. */
+async function run(action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+  } catch (err) {
+    showStatus(err instanceof Error ? err.message : 'Something went wrong. Reopen the popup and try again.', true);
+  }
+}
+
+/** Runs an action with its button disabled, so that a second click cannot start it twice. */
+async function runWithButton(id: string, busyText: string, action: () => Promise<void>): Promise<void> {
+  const button = el<HTMLButtonElement>(id);
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = busyText;
+  await run(action);
+  button.textContent = label;
+  button.disabled = false;
 }
 
 async function getActiveTab(): Promise<chrome.tabs.Tab | null> {
@@ -40,228 +70,210 @@ async function getActiveTab(): Promise<chrome.tabs.Tab | null> {
 async function refreshPopup(): Promise<void> {
   const status = (await chrome.runtime.sendMessage({ type: 'BG_GET_STATUS' })) as BgStatusResponse;
   const badge = el<HTMLSpanElement>('daemon-badge');
-  const pairPanel = el<HTMLElement>('pair-panel');
-  const mainPanel = el<HTMLElement>('main-panel');
+  const ready = status.daemonReachable && status.paired;
 
-  if (status.daemonReachable) {
-    badge.textContent = 'Daemon Online';
-    badge.className = 'badge online';
-  } else {
-    badge.textContent = 'Daemon Offline';
-    badge.className = 'badge offline';
-    showStatus('Foxhole daemon is unreachable on 127.0.0.1:4777.', true);
-  }
+  badge.textContent = ready ? 'Connected' : status.daemonReachable ? 'Not paired' : 'Offline';
+  badge.className = `state ${ready ? 'online' : status.daemonReachable ? '' : 'offline'}`;
+  el('offline-panel').hidden = status.daemonReachable;
+  el('pair-panel').hidden = !status.daemonReachable || status.paired;
+  el('main-panel').hidden = !ready;
+  el('paired-footer').hidden = !ready;
 
-  if (!status.paired) {
-    pairPanel.classList.remove('hidden');
-    mainPanel.classList.add('hidden');
+  if (!ready) {
+    if (status.daemonReachable) el('pair-code').focus();
     return;
   }
 
-  pairPanel.classList.add('hidden');
-  mainPanel.classList.remove('hidden');
+  el<HTMLSelectElement>('project-select').replaceChildren(
+    ...status.projects.map((p) => {
+      const label = p.name.toLowerCase() === p.namespace ? p.name : `${p.name} (${p.namespace})`;
+      const selected = p.namespace === status.lastNamespace;
+      return new Option(label, p.namespace, selected, selected);
+    }),
+  );
 
-  const select = el<HTMLSelectElement>('project-select');
-  select.innerHTML = '';
-  for (const p of status.projects) {
-    const opt = document.createElement('option');
-    opt.value = p.namespace;
-    opt.textContent = `${p.namespace} (${p.name})`;
-    if (p.namespace === status.lastNamespace) {
-      opt.selected = true;
-    }
-    select.appendChild(opt);
-  }
-
-  await inspectActiveTab(status.daemonReachable);
+  await inspectActiveTab();
 }
 
-async function inspectActiveTab(daemonReachable: boolean): Promise<void> {
-  const siteEl = el<HTMLSpanElement>('site-status');
-  const previewEl = el<HTMLParagraphElement>('preview-summary');
+async function inspectActiveTab(): Promise<void> {
+  const heading = el<HTMLHeadingElement>('site-status');
+  const summary = el<HTMLParagraphElement>('preview-summary');
   const captureBtn = el<HTMLButtonElement>('capture-btn');
+  captureBtn.disabled = true;
 
   const tab = await getActiveTab();
-  if (!tab?.id || !tab.url) {
-    siteEl.textContent = 'Unavailable';
-    captureBtn.disabled = true;
+  const hostname = tab?.url && URL.canParse(tab.url) ? new URL(tab.url).hostname : '';
+  const site = SITES[hostname];
+  if (!tab?.id || !site) {
+    heading.textContent = 'No conversation here';
+    summary.textContent = 'Open a chat in ChatGPT, Claude, or Gemini to save it.';
     return;
   }
 
-  let parsedUrl: URL;
+  heading.textContent = `${site.name} conversation`;
   try {
-    parsedUrl = new URL(tab.url);
-  } catch {
-    siteEl.textContent = 'Unsupported';
-    captureBtn.disabled = true;
-    return;
-  }
-
-  const supported = ['chatgpt.com', 'chat.openai.com', 'claude.ai', 'gemini.google.com'].includes(
-    parsedUrl.hostname,
-  );
-  if (!supported) {
-    siteEl.textContent = parsedUrl.hostname;
-    previewEl.textContent = 'Navigate to ChatGPT, Claude, or Gemini to capture.';
-    captureBtn.disabled = true;
-    return;
-  }
-
-  siteEl.textContent = parsedUrl.hostname;
-  try {
-    let preview = (await sendMessageWithAutoInject(tab.id, parsedUrl.hostname, {
+    const preview = (await sendMessageWithAutoInject(tab.id, hostname, {
       type: 'FOXHOLE_PREVIEW',
     })) as ContentPreviewResponse;
     if (!preview?.ok) {
-      previewEl.textContent = preview?.error ?? 'Unable to extract messages on this page.';
-      captureBtn.disabled = true;
+      summary.textContent = preview?.error ?? `Couldn't read this ${site.name} page.`;
       return;
     }
-    const title = preview.metadata?.title ? `"${preview.metadata.title}" — ` : '';
-    previewEl.textContent = `${title}${preview.totalCount ?? 0} messages ready (${preview.metadata?.adapterVersion}).`;
-    captureBtn.disabled = !daemonReachable;
+    const count = preview.totalCount ?? 0;
+    heading.textContent = preview.metadata?.title || heading.textContent;
+    summary.textContent = count > 0 ? `${plural(count, 'message')} on ${site.name}` : 'This chat has no messages yet.';
+    captureBtn.disabled = count === 0;
   } catch {
-    previewEl.textContent = 'Content script not active yet. Refresh the chat tab and retry.';
-    captureBtn.disabled = true;
+    summary.textContent = `Reload the ${site.name} tab, then open this again.`;
   }
 }
 
-function scriptFileForHostname(hostname: string): string | null {
-  if (hostname === 'chatgpt.com' || hostname === 'chat.openai.com') return 'content-chatgpt.js';
-  if (hostname === 'claude.ai') return 'content-claude.js';
-  if (hostname === 'gemini.google.com') return 'content-gemini.js';
-  return null;
-}
-
-async function sendMessageWithAutoInject(
-  tabId: number,
-  hostname: string,
-  payload: unknown,
-): Promise<unknown> {
+async function sendMessageWithAutoInject(tabId: number, hostname: string, payload: unknown): Promise<unknown> {
   try {
     return await chrome.tabs.sendMessage(tabId, payload);
   } catch {
-    const file = scriptFileForHostname(hostname);
-    if (!file || !chrome.scripting) {
-      throw new Error('Content script unavailable.');
-    }
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: [file],
-    });
+    const site = SITES[hostname];
+    if (!site) throw new Error('This page is not supported.');
+    await chrome.scripting.executeScript({ target: { tabId }, files: [site.script] });
     return await chrome.tabs.sendMessage(tabId, payload);
   }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  void refreshPopup();
+  void run(refreshPopup);
 
-  el<HTMLButtonElement>('pair-btn').addEventListener('click', async () => {
-    const code = el<HTMLInputElement>('pair-code').value.trim();
-    const res = (await chrome.runtime.sendMessage({ type: 'BG_PAIR', code })) as {
-      ok: boolean;
-      error?: string;
-    };
-    if (!res.ok) {
-      showStatus(res.error ?? 'Pairing failed.', true);
-      return;
-    }
-    showStatus('Paired with Foxhole Daemon.');
-    await refreshPopup();
+  el('retry-btn').addEventListener('click', () => void runWithButton('retry-btn', 'Checking…', refreshPopup));
+
+  el('pair-panel').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    void runWithButton('pair-btn', 'Pairing…', async () => {
+      const code = el<HTMLInputElement>('pair-code').value.trim();
+      const res = (await chrome.runtime.sendMessage({ type: 'BG_PAIR', code })) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(res.error ?? 'Pairing failed. Run "ctx pair" for a new code.');
+      }
+      showStatus('This browser is paired.');
+      await refreshPopup();
+    });
   });
 
-  el<HTMLButtonElement>('unpair-btn').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ type: 'BG_UNPAIR' });
-    showStatus('Extension unpaired.');
-    await refreshPopup();
+  el('unpair-btn').addEventListener(
+    'click',
+    () =>
+      void run(async () => {
+        await chrome.runtime.sendMessage({ type: 'BG_UNPAIR' });
+        showStatus('This browser is no longer paired.');
+        await refreshPopup();
+      }),
+  );
+
+  el<HTMLSelectElement>('project-select').addEventListener(
+    'change',
+    (ev) =>
+      void run(async () => {
+        const target = ev.target as HTMLSelectElement;
+        await chrome.runtime.sendMessage({ type: 'BG_SET_NAMESPACE', namespace: target.value });
+      }),
+  );
+
+  const newProjectForm = el<HTMLFormElement>('new-proj-row');
+  const setNewProjectOpen = (open: boolean) => {
+    newProjectForm.hidden = !open;
+    el('new-proj-toggle').setAttribute('aria-expanded', String(open));
+    if (open) el('new-proj-input').focus();
+  };
+  el('new-proj-toggle').addEventListener('click', () => setNewProjectOpen(newProjectForm.hidden));
+
+  newProjectForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    void runWithButton('new-proj-create', 'Creating…', async () => {
+      const name = el<HTMLInputElement>('new-proj-input').value.trim();
+      const res = (await chrome.runtime.sendMessage({ type: 'BG_CREATE_PROJECT', name })) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(res.error ?? 'The project could not be created.');
+      }
+      newProjectForm.reset();
+      setNewProjectOpen(false);
+      showStatus(`Project "${name}" is ready.`);
+      await refreshPopup();
+    });
   });
 
-  el<HTMLSelectElement>('project-select').addEventListener('change', async (ev) => {
-    const target = ev.target as HTMLSelectElement;
-    await chrome.runtime.sendMessage({ type: 'BG_SET_NAMESPACE', namespace: target.value });
-  });
+  el('capture-btn').addEventListener(
+    'click',
+    () =>
+      void runWithButton('capture-btn', 'Saving…', async () => {
+        const tab = await getActiveTab();
+        if (!tab?.id || !tab.url) return;
+        const extracted = (await sendMessageWithAutoInject(tab.id, new URL(tab.url).hostname, {
+          type: 'FOXHOLE_EXTRACT',
+        })) as {
+          ok: boolean;
+          error?: string;
+          metadata?: unknown;
+          messages?: unknown[];
+        };
+        if (!extracted?.ok) {
+          throw new Error(extracted?.error ?? 'The conversation could not be read.');
+        }
 
-  el<HTMLButtonElement>('new-proj-toggle').addEventListener('click', () => {
-    el<HTMLDivElement>('new-proj-row').classList.toggle('hidden');
-  });
+        const res = (await chrome.runtime.sendMessage({
+          type: 'BG_CAPTURE_SESSION',
+          namespace: el<HTMLSelectElement>('project-select').value || 'global',
+          metadata: extracted.metadata,
+          messages: extracted.messages,
+        })) as {
+          ok: boolean;
+          error?: string;
+          status?: string;
+          messages_added?: number;
+          extracted_count?: number;
+        };
+        if (!res.ok) {
+          throw new Error(res.error ?? 'The conversation could not be saved.');
+        }
+        if (res.status === 'up_to_date') {
+          showStatus('Already saved. There are no new messages.');
+          return;
+        }
+        const found = res.extracted_count ?? 0;
+        showStatus(
+          `Saved ${plural(res.messages_added ?? 0, 'message')}${found > 0 ? ` and found ${plural(found, 'memory', 'memories')}` : ''}.`,
+        );
+      }),
+  );
 
-  el<HTMLButtonElement>('new-proj-create').addEventListener('click', async () => {
-    const name = el<HTMLInputElement>('new-proj-input').value.trim();
-    const res = (await chrome.runtime.sendMessage({ type: 'BG_CREATE_PROJECT', name })) as {
-      ok: boolean;
-      error?: string;
-      project?: { namespace: string };
-    };
-    if (!res.ok) {
-      showStatus(res.error ?? 'Failed to create project.', true);
-      return;
-    }
-    el<HTMLInputElement>('new-proj-input').value = '';
-    el<HTMLDivElement>('new-proj-row').classList.add('hidden');
-    showStatus(`Project "${res.project?.namespace}" ready.`);
-    await refreshPopup();
-  });
-
-  el<HTMLButtonElement>('capture-btn').addEventListener('click', async () => {
-    const tab = await getActiveTab();
-    if (!tab?.id || !tab.url) return;
-    const extracted = (await sendMessageWithAutoInject(tab.id, new URL(tab.url).hostname, {
-      type: 'FOXHOLE_EXTRACT',
-    })) as {
-      ok: boolean;
-      error?: string;
-      metadata?: unknown;
-      messages?: unknown[];
-    };
-    if (!extracted?.ok) {
-      showStatus(extracted?.error ?? 'Extraction failed.', true);
-      return;
-    }
-
-    const namespace = el<HTMLSelectElement>('project-select').value || 'global';
-    const captureRes = (await chrome.runtime.sendMessage({
-      type: 'BG_CAPTURE_SESSION',
-      namespace,
-      metadata: extracted.metadata,
-      messages: extracted.messages,
-    })) as {
-      ok: boolean;
-      error?: string;
-      status?: string;
-      messages_added?: number;
-      extracted_count?: number;
-    };
-    if (!captureRes.ok) {
-      showStatus(captureRes.error ?? 'Capture upload failed.', true);
-      return;
-    }
-    if (captureRes.status === 'up_to_date') {
-      showStatus('Conversation is already up to date in Foxhole.');
-    } else {
-      showStatus(
-        `Captured ${captureRes.messages_added} message(s), extracted ${captureRes.extracted_count} candidate memory(ies).`,
-      );
-    }
-  });
-
-  el<HTMLButtonElement>('fetch-pack-btn').addEventListener('click', async () => {
-    const namespace = el<HTMLSelectElement>('project-select').value || 'global';
-    const res = (await chrome.runtime.sendMessage({ type: 'BG_FETCH_PACK', namespace })) as {
-      ok: boolean;
-      error?: string;
-      pack?: { markdown: string; total_chars: number };
-    };
-    if (!res.ok || !res.pack) {
-      showStatus(res.error ?? 'Failed to fetch context pack.', true);
-      return;
-    }
-    const output = el<HTMLTextAreaElement>('pack-output');
-    output.value = `<context_snapshot namespace="${namespace}">\n${res.pack.markdown}\n</context_snapshot>`;
-    try {
-      await navigator.clipboard.writeText(output.value);
-      showStatus(`Copied ${output.value.length} chars for "${namespace}".`);
-    } catch {
-      showStatus(`Loaded ${output.value.length} chars for "${namespace}" (select & copy below).`);
-    }
-  });
+  el('fetch-pack-btn').addEventListener(
+    'click',
+    () =>
+      void runWithButton('fetch-pack-btn', 'Copying…', async () => {
+        const namespace = el<HTMLSelectElement>('project-select').value || 'global';
+        const res = (await chrome.runtime.sendMessage({ type: 'BG_FETCH_PACK', namespace })) as {
+          ok: boolean;
+          error?: string;
+          pack?: { markdown: string };
+        };
+        if (!res.ok || !res.pack) {
+          throw new Error(res.error ?? 'The context could not be loaded.');
+        }
+        const output = el<HTMLTextAreaElement>('pack-output');
+        const preview = el<HTMLDetailsElement>('pack-preview');
+        output.value = `<context_snapshot namespace="${namespace}">\n${res.pack.markdown}\n</context_snapshot>`;
+        preview.hidden = false;
+        try {
+          await navigator.clipboard.writeText(output.value);
+          showStatus('Copied. Paste it into the chat.');
+        } catch {
+          preview.open = true;
+          output.select();
+          showStatus('The browser blocked copying. Copy the selected text instead.', true);
+        }
+      }),
+  );
 });

@@ -231,10 +231,7 @@ describe('FoxholeStore core storage & retrieval', () => {
 
       // Untrusted reject/archive on pinned row is blocked
       expect(() =>
-        store.applyFeedback(
-          { memory_id: pinned.id, action: 'archive', actor: 'agent' },
-          { trustedUserAction: false },
-        ),
+        store.applyFeedback({ memory_id: pinned.id, action: 'archive', actor: 'agent' }, { trustedUserAction: false }),
       ).toThrowError(FoxholeError);
     } finally {
       store.close();
@@ -305,7 +302,7 @@ describe('FoxholeStore core storage & retrieval', () => {
         {
           namespace: 'budget',
           kind: 'fact',
-          content: 'Token EXAMPLE-NOT-A-KEY should be redacted',
+          content: `Token ${'sk-proj-'}supersecretkey123456789012345 should be redacted`,
           tags: [],
           source: 'cli',
           confidence: 0.9,
@@ -385,7 +382,7 @@ describe('FoxholeStore core storage & retrieval', () => {
       );
       expect(store.listMemories({ namespace: 'bk' }).length).toBe(2);
 
-      store.restore(backupFile);
+      await store.restore(backupFile);
       const restored = store.listMemories({ namespace: 'bk' });
       expect(restored.length).toBe(1);
       expect(restored[0]!.id).toBe(m.id);

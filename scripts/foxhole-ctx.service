@@ -4,14 +4,16 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=/home/user/foxhole-ctx
-ExecStart=/usr/bin/node /home/user/foxhole-ctx/apps/daemon/dist/main.js
+WorkingDirectory=%h/foxhole-ctx
+ExecStart=/usr/bin/env node %h/foxhole-ctx/apps/daemon/dist/main.js
 Restart=always
 RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
 Environment=NODE_ENV=production
 Environment=FOXHOLE_CTX_HOST=127.0.0.1
 Environment=FOXHOLE_CTX_PORT=4777
-Environment=PATH=/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 [Install]
 WantedBy=default.target

@@ -1,0 +1,29 @@
+name: Report a bug
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please search the [existing issues](https://github.com/brighteyekid/foxhole-ctx/issues) first. Report security problems [privately](https://github.com/brighteyekid/foxhole-ctx/security/advisories/new).
+  - type: textarea
+    attributes:
+      label: To reproduce
+      description: The smallest steps that show the problem. Leave out real conversations and tokens.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Current and expected behavior
+      description: What happened, and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Versions
+      placeholder: foxhole-ctx 2.1.0, Ubuntu 24.04, Node.js 22, Brave
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Anything else?
+      description: The output of `ctx doctor`, or other context.

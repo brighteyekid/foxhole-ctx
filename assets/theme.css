@@ -1,0 +1,15 @@
+/* Shared by the extension popup, the dashboard, and the website. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f6f4, #131916);
+  --surface: light-dark(#ffffff, #1a221e);
+  --sunken: light-dark(#e9eeeb, #0f1412);
+  --line: light-dark(#d5ddd8, #2d3933);
+  --control: light-dark(#87948d, #64736b);
+  --ink: light-dark(#17211c, #e6ede9);
+  --muted: light-dark(#55645c, #9dada5);
+  --moss: light-dark(#286247, #8fcdaa);
+  --on-moss: light-dark(#ffffff, #10201a);
+  --fox: light-dark(#b3500c, #f0964f);
+  --danger: light-dark(#ad2f22, #f39a8c);
+}

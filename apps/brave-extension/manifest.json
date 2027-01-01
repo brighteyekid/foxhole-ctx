@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "Foxhole Context Bridge",
-  "version": "2.0.0",
-  "description": "Local-first bridge capturing ChatGPT, Claude, and Gemini conversations into Foxhole Context Daemon and exporting project context packs.",
+  "name": "foxhole-ctx",
+  "version": "2.1.0",
+  "description": "Save ChatGPT, Claude, and Gemini conversations to a database on your computer, and bring that context into any chat.",
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": [
     "https://chatgpt.com/*",
     "https://chat.openai.com/*",
     "https://claude.ai/*",
     "https://gemini.google.com/*",
-    "http://127.0.0.1/*"
+    "http://127.0.0.1:4777/*"
   ],
   "icons": {
     "16": "icons/icon16.png",
@@ -18,7 +18,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Foxhole Context Bridge",
+    "default_title": "foxhole-ctx",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

@@ -1,6 +1,6 @@
 {
   "name": "@foxhole-ctx/mcp",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,10 +14,10 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@foxhole-ctx/core": "workspace:*",
-    "@foxhole-ctx/storage": "workspace:*",
-    "@foxhole-ctx/retrieval": "workspace:*",
+    "@foxhole-ctx/core": "*",
+    "@foxhole-ctx/storage": "*",
+    "@foxhole-ctx/retrieval": "*",
     "@modelcontextprotocol/sdk": "^1.11.4",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   }
 }

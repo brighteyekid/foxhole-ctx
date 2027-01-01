@@ -33,25 +33,25 @@ describe('Brave extension DOM adapters against saved fixtures', () => {
 
   it('extracts ordered messages from modern 2026 ChatGPT codex-web DOM fixture', async () => {
     const html = fs.readFileSync(path.join(fixturesDir, 'chatgpt-codex-web.html'), 'utf8');
-    const dom = new JSDOM(html, { url: 'https://chatgpt.com/c/6b21d19d-a038-83ee-8ce9-602c9c0eece7' });
+    const dom = new JSDOM(html, { url: 'https://chatgpt.com/c/00000000-0000-4000-8000-000000000001' });
     const adapter = new ChatGptAdapter(dom.window.document, () => new URL(dom.window.location.href));
 
     const meta = await adapter.getConversationMetadata();
     expect(meta.sourceApp).toBe('chatgpt');
-    expect(meta.sourceSessionId).toBe('chatgpt:6b21d19d-a038-83ee-8ce9-602c9c0eece7');
+    expect(meta.sourceSessionId).toBe('chatgpt:00000000-0000-4000-8000-000000000001');
     expect(meta.title).toBe('Example Overview');
     expect(meta.adapterVersion).toBe('chatgpt-v2');
 
     const messages = await adapter.extractMessages();
     expect(messages.length).toBe(2);
     expect(messages[0]!.role).toBe('user');
-    expect(messages[0]!.key).toBe('dom:user-message-1gwyrgx-0');
+    expect(messages[0]!.key).toBe('dom:user-message-example-0');
     expect(messages[0]!.text).not.toContain('You said:');
-    expect(messages[0]!.text).toContain('example about them');
+    expect(messages[0]!.text).toContain('https://example.com/docs about them');
     expect(messages[1]!.role).toBe('assistant');
     expect(messages[1]!.key).toBe('dom:00000000-0000-4000-8000-000000000002');
     expect(messages[1]!.text).not.toContain('ChatGPT said:');
-    expect(messages[1]!.text).toContain('Example (Japan) — Company Overview');
+    expect(messages[1]!.text).toContain('Example Service — Overview');
   });
 
   it('extracts ordered messages and metadata from Claude fixture', async () => {
@@ -92,14 +92,8 @@ describe('Brave extension DOM adapters against saved fixtures', () => {
     const html = fs.readFileSync(path.join(fixturesDir, 'broken.html'), 'utf8');
     const dom = new JSDOM(html, { url: 'https://chatgpt.com/c/broken' });
 
-    await expect(new ChatGptAdapter(dom.window.document).extractMessages()).rejects.toThrow(
-      /Selector mismatch/i,
-    );
-    await expect(new ClaudeAdapter(dom.window.document).extractMessages()).rejects.toThrow(
-      /Selector mismatch/i,
-    );
-    await expect(new GeminiAdapter(dom.window.document).extractMessages()).rejects.toThrow(
-      /Selector mismatch/i,
-    );
+    await expect(new ChatGptAdapter(dom.window.document).extractMessages()).rejects.toThrow(/Selector mismatch/i);
+    await expect(new ClaudeAdapter(dom.window.document).extractMessages()).rejects.toThrow(/Selector mismatch/i);
+    await expect(new GeminiAdapter(dom.window.document).extractMessages()).rejects.toThrow(/Selector mismatch/i);
   });
 });

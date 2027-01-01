@@ -21,9 +21,7 @@ export function computeSessionContentHash(
   sourceApp: string,
   messages: Array<{ role: string; content: string }>,
 ): string {
-  const canonical = messages
-    .map((m, idx) => `${idx}:${m.role}:${m.content.trim().replace(/\s+/g, ' ')}`)
-    .join('\n');
+  const canonical = messages.map((m, idx) => `${idx}:${m.role}:${m.content.trim().replace(/\s+/g, ' ')}`).join('\n');
   return sha256Hex(`${sourceApp}\n${canonical}`);
 }
 
@@ -50,7 +48,9 @@ export function computeNormalizedKey(content: string, explicitKey?: string): str
       .replace(/^_|_$/g, '');
   }
 
-  const isMatch = /^(?:the\s+)?([a-z][a-z0-9 _-]{2,36})\s+(?:is|uses|runs on|targets|port is)\s+([^.!?\n]{2,80})/i.exec(trimmed);
+  const isMatch = /^(?:the\s+)?([a-z][a-z0-9 _-]{2,36})\s+(?:is|uses|runs on|targets|port is)\s+([^.!?\n]{2,80})/i.exec(
+    trimmed,
+  );
   if (isMatch?.[1]) {
     return isMatch[1]
       .trim()

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { FoxholeError, resolveFoxholeConfig } from '@foxhole-ctx/core';
+import { FoxholeError, resolveFoxholeConfig, VERSION } from '@foxhole-ctx/core';
 import { runMcpStdioServer } from '@foxhole-ctx/mcp';
 import { ZodError } from 'zod';
 import {
@@ -12,11 +12,13 @@ import {
 } from './commands.js';
 
 function printHelp(): void {
-  process.stdout.write(`foxhole-ctx CLI (ctx) v2.0.0
+  process.stdout.write(`ctx ${VERSION}
 
 Usage:
   ctx serve                                          Start MCP stdio server
   ctx daemon <start|status|stop|pair-code>           Manage loopback daemon
+  ctx pair                                           Print a one-time extension pairing code
+  ctx dashboard                                      Print a one-time dashboard sign-in link
   ctx project <list|create> ...                      Manage project namespaces
   ctx brief <namespace> [--max-chars 6000]           Print compact brief
   ctx pack <namespace> [--query "..."] [--max-chars] Print portable <context_snapshot>
@@ -35,11 +37,17 @@ Usage:
 }
 
 async function main(): Promise<void> {
+  process.umask(0o077);
   const parsed = parseCliArgs(process.argv.slice(2));
   const cmd = parsed.positional[0];
 
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
     printHelp();
+    return;
+  }
+
+  if (cmd === 'version' || cmd === '--version') {
+    process.stdout.write(`${VERSION}\n`);
     return;
   }
 
@@ -56,6 +64,10 @@ async function main(): Promise<void> {
   }
   if (cmd === 'pair' || cmd === 'pair-code') {
     await handleDaemonCommand('pair-code', config);
+    return;
+  }
+  if (cmd === 'dashboard') {
+    await handleDaemonCommand('dashboard', config);
     return;
   }
   if (cmd === 'project') {

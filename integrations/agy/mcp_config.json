@@ -1,11 +1,8 @@
 {
   "mcpServers": {
     "foxhole-ctx": {
-      "command": "node",
-      "args": [
-        "/home/user/foxhole-ctx/cli/dist/cli.js",
-        "serve"
-      ]
+      "command": "sh",
+      "args": ["-c", "exec node \"$(printenv FOXHOLE_CTX_ROOT || echo ~/foxhole-ctx)/cli/dist/cli.js\" serve"]
     }
   }
 }
